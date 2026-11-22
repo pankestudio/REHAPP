@@ -1045,7 +1045,7 @@ button[aria-pressed]:active { transform: scale(.96); }
         <button type="button" class="h-seg-btn alcohol-btn" aria-pressed="false" data-val="mehr" onclick="selectAlcohol(this,'mehr')">Mehr<svg class="h-seg-ellipse" viewBox="0 0 80 40" preserveAspectRatio="none" aria-hidden="true"><path d="M44 4C64 3 78 10 77 20S62 37 40 37 3 31 3 20 18 5 46 6"/></svg></button>
       </div>
 
-      <div class="h-meta" style="margin-bottom:6px">Heute gehalten</div>
+      <div class="h-meta" style="margin-bottom:6px">Verzicht · nur Bestätigtes zählt</div>
       <div class="h-list" id="checkin-held-list" style="margin-bottom:24px"></div>
 
       <div class="h-meta" style="margin-bottom:6px">Up des Tages</div>
@@ -4003,10 +4003,45 @@ function animateRingTo(el, targetOffset) {
   requestAnimationFrame(step);
 }
 
-function computeCounterDays(counter, today = new Date()) {
-  if (!counter.since) return 0;
-  const since = new Date(counter.since + 'T00:00:00');
-  return Math.max(0, Math.floor((today - since) / 86400000) + 1);
+// Verzicht-Zähler zählen nur bestätigte Tage: von since (erster Tag der
+// Serie) bis confirmed (zuletzt im Abend-Check-in als gehalten bestätigt).
+// Unbestätigte Tage zählen erst, wenn sie bestätigt sind ("seit Fr gehalten?").
+function dayKeyAdd(key, n) { const d = new Date(key + 'T12:00:00'); d.setDate(d.getDate() + n); return getLocalDateKey(d); }
+function computeCounterDays(counter) {
+  if (!counter.since || !counter.confirmed || counter.confirmed < counter.since) return 0;
+  const a = new Date(counter.since + 'T12:00:00'), b = new Date(counter.confirmed + 'T12:00:00');
+  return Math.round((b - a) / 86400000) + 1;
+}
+// Erster noch nicht bestätigter Tag
+function counterOpenFrom(c) {
+  const after = c.confirmed ? dayKeyAdd(c.confirmed, 1) : (c.since || getLocalDateKey());
+  return c.since && after < c.since ? c.since : after;
+}
+// Antwort im Abend-Check-in. Umentscheiden am selben Tag geht, weil immer
+// vom Stand vor der ersten Antwort des Tages aus gerechnet wird.
+async function answerCounter(c, held) {
+  const today = getLocalDateKey();
+  if (!c.answer || c.answer.date !== today) c.answer = { date: today, since: c.since || today, confirmed: c.confirmed || null };
+  c.since = c.answer.since;
+  c.confirmed = c.answer.confirmed || undefined;
+  if (held) {
+    c.confirmed = today;
+  } else {
+    c.since = dayKeyAdd(today, 1); // neue Serie beginnt morgen
+    c.confirmed = today;
+  }
+  c.answer.val = held ? 'held' : 'broken';
+  await saveGoal(c);
+}
+// Einmalig: bestehende Zähler bis gestern als bestätigt übernehmen, damit
+// laufende Serien nicht verschwinden. Ab heute zählt nur noch Bestätigtes.
+async function migrateCounterConfirmV1() {
+  if (storageGet('counters_confirm_v1') === '1') return;
+  const yesterday = dayKeyAdd(getLocalDateKey(), -1);
+  for (const c of getCounters()) {
+    if (c.confirmed === undefined && c.since && c.since <= yesterday) { c.confirmed = yesterday; await saveGoal(c); }
+  }
+  storageSet('counters_confirm_v1', '1');
 }
 
 // Die zwei Verzicht-Zähler mit der längsten laufenden Serie — ersetzen
@@ -5129,14 +5164,12 @@ async function selectAlcohol(btn, val) {
   activateSegBtn(btn, document.querySelectorAll('#abend-checkin-overlay .alcohol-btn'));
   const todayKey = getLocalDateKey();
   storageSet('alcohol_' + todayKey, val);
+  // "Kein Alkohol" bestätigt beide Zähler, "Höchstens 2 Gläser" nur "Im Rahmen",
+  // "Mehr" beendet beide Serien (neuer Start morgen).
   const noAlc = getGoal('goal-from-no_alcohol');
   const imRahmen = getGoal('goal-im-rahmen');
-  if (val === 'mehr') {
-    if (noAlc && noAlc.since !== todayKey) { noAlc.since = todayKey; await saveGoal(noAlc); }
-    if (imRahmen && imRahmen.since !== todayKey) { imRahmen.since = todayKey; await saveGoal(imRahmen); }
-  } else if (val === 'rahmen') {
-    if (noAlc && noAlc.since !== todayKey) { noAlc.since = todayKey; await saveGoal(noAlc); }
-  }
+  if (noAlc) await answerCounter(noAlc, val === 'kein');
+  if (imRahmen) await answerCounter(imRahmen, val !== 'mehr');
   buildHeuteScreen();
 }
 
@@ -5160,12 +5193,7 @@ function getCheckinHeldGoals() {
 }
 function isCheckinGoalHeld(g, todayKey) {
   if (g.kind !== 'counter') return !isLogged(g.id, todayKey);
-  if (g.checkinBrokenToday === todayKey) return false;
-  if (g.since !== todayKey) return true;
-  // since===heute ist nur "gebrochen", wenn der Zähler nicht erst heute
-  // angelegt wurde (frisch erstellte Zähler starten bei Tag 1, ungebrochen).
-  const createdKey = g.createdAt ? getLocalDateKey(new Date(g.createdAt)) : todayKey;
-  return createdKey === todayKey;
+  return !!(g.answer && g.answer.date === todayKey && g.answer.val === 'held');
 }
 function renderCheckinHeldList() {
   const el = document.getElementById('checkin-held-list');
@@ -5173,7 +5201,21 @@ function renderCheckinHeldList() {
   const todayKey = getLocalDateKey();
   const goals = getCheckinHeldGoals();
   if (!goals.length) { el.innerHTML = '<div class="h-meta">Keine Verzicht- oder Check-in-Ziele aktiv.</div>'; return; }
+  const ell = '<svg class="h-seg-ellipse" viewBox="0 0 80 40" preserveAspectRatio="none" aria-hidden="true"><path d="M44 4C64 3 78 10 77 20S62 37 40 37 3 31 3 20 18 5 46 6"/></svg>';
   el.innerHTML = goals.map(g => {
+    if (g.kind === 'counter') {
+      const ans = g.answer && g.answer.date === todayKey ? g.answer.val : null;
+      // Zeitraum der Frage: ab dem ersten unbestätigten Tag (vor der heutigen Antwort)
+      const base = ans ? { since: g.answer.since, confirmed: g.answer.confirmed || undefined } : g;
+      const from = counterOpenFrom(base);
+      const ask = from >= todayKey ? 'Heute gehalten?'
+        : `Seit ${new Date(from + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' })} gehalten?`;
+      const btn = (val, label) => `<button type="button" class="h-seg-btn${ans === val ? ' active' : ''}" aria-pressed="${ans === val}" onclick="onCheckinCounter(this, '${g.id}', ${val === 'held'})">${label}${ell}</button>`;
+      return `<div class="h-row" style="cursor:default;flex-wrap:wrap;gap:8px 12px">
+        <div class="h-row-body"><div class="h-row-title">${escapeHtml(g.title)}</div><div class="h-row-meta">${ask} · ${computeCounterDays(g)} Tage bestätigt</div></div>
+        <div class="h-seg" role="group" aria-label="${escapeHtml(g.title)}" style="flex-basis:100%">${btn('held', 'Gehalten')}${btn('broken', 'Nicht gehalten')}</div>
+      </div>`;
+    }
     const held = isCheckinGoalHeld(g, todayKey);
     return `<div class="h-row" style="cursor:default">
       <div class="h-row-body"><div class="h-row-title">${escapeHtml(g.title)}</div></div>
@@ -5181,17 +5223,19 @@ function renderCheckinHeldList() {
     </div>`;
   }).join('');
 }
+async function onCheckinCounter(btn, goalId, held) {
+  const g = getGoal(goalId);
+  if (!g) return;
+  activateSegBtn(btn, btn.parentElement.querySelectorAll('.h-seg-btn'));
+  await answerCounter(g, held);
+  renderCheckinHeldList();
+  buildHeuteScreen();
+}
 async function toggleCheckinHeld(goalId) {
   const g = getGoal(goalId);
   if (!g) return;
-  const todayKey = getLocalDateKey();
-  if (g.kind === 'counter') {
-    g.since = todayKey;
-    g.checkinBrokenToday = todayKey;
-    await saveGoal(g);
-  } else {
-    await toggleLog(goalId, todayKey, false);
-  }
+  if (g.kind === 'counter') return;
+  await toggleLog(goalId, getLocalDateKey(), false);
   renderCheckinHeldList();
 }
 
@@ -5498,6 +5542,8 @@ function resetCounter(id) {
     confirmLabel: 'Neu beginnen',
     onConfirm: async () => {
       c.since = getLocalDateKey();
+      c.confirmed = dayKeyAdd(c.since, -1);
+      c.answer = undefined;
       await saveGoal(c);
       buildSammlungHistory();
       buildHeuteScreen();
@@ -5514,7 +5560,7 @@ function buildSammlungHistory() {
     countersHtml = `<div class="h-meta" style="margin-bottom:6px">Verzicht-Zähler</div><div class="h-list" style="margin-bottom:20px">` +
       counters.map(c => `
         <div class="h-row" style="justify-content:space-between">
-          <div style="flex:1">${escapeHtml(c.title)} <span class="h-meta">· ${computeCounterDays(c)} Tage seit ${c.since}</span></div>
+          <div style="flex:1">${escapeHtml(c.title)} <span class="h-meta">· ${computeCounterDays(c)} Tage bestätigt${c.confirmed ? ` (bis ${c.confirmed})` : ''}</span></div>
           <button type="button" class="h-pill h-pill--outline" style="min-height:32px;padding:0 12px;font-size:12px;flex-shrink:0" onclick="resetCounter('${c.id}')">Neu beginnen</button>
         </div>
       `).join('') + `</div>`;
@@ -7429,6 +7475,8 @@ async function saveGoalFromSheet() {
     kind: prior ? prior.kind : undefined,
     steps: prior ? prior.steps : undefined,
     since: prior ? prior.since : undefined,
+    confirmed: prior ? prior.confirmed : undefined,
+    answer: prior ? prior.answer : undefined,
   };
   await saveGoal(goal);
   clearDraft(_goalSheetRoute);
@@ -9606,6 +9654,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (window.REHAPP_DEMO) await loadDemoFixture();
   await migrateSupplementSetV1();
   await initGoalsStore();
+  await migrateCounterConfirmV1();
   await seedExercisesIfNeeded();
   await seedAtmungExercisesV2();
   await seedLegacyProtocolsV3();
