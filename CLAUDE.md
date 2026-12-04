@@ -9,7 +9,8 @@ Medizinisches Rehabilitationsprotokoll, kein Essstörungs-Kontext.
 - Daten: native IndexedDB `rehapp_content` (Stores für Items, Ziele, Logs, Abzeichen) mit synchronem
   In-Memory-Cache, plus localStorage-Flags über `storageGet`/`storageSet` (Präfix siehe dort).
 - `sw.js` (Service Worker, `index.html` network-first), `manifest.webmanifest`, `icons/`, `fonts/` (Host Grotesk).
-- Netlify Functions in `netlify/functions/` nur für Web Push (VAPID). Scheduled Function `push-check` alle 5 Min.
+- Netlify Functions in `netlify/functions/`: Web Push (VAPID, Scheduled Function `push-check` alle 5 Min.),
+  `ics.js` (Kalender-Dateien) und `sync.js` (Geräte-Abgleich, Netlify Blobs Store `rehapp-sync`).
 - Build = Kopieren nach `dist/` (`npm run build`, identisch mit `[build].command` in `netlify.toml`).
 
 ## Branches und Deploy
@@ -75,6 +76,16 @@ Medizinisches Rehabilitationsprotokoll, kein Essstörungs-Kontext.
   Block `vorsorge-logik` (`CHECKS`, `dueStatus`, `nextPsaDate`, `scorePhq9`, `stopBangRisk`, `CRISIS_CONTACTS`).
   Kein XP, keine Abzeichen, kein Gelb; ein Unit-Test prüft das. Migration: `backup_before_checks_v1`, Ergebnis von
   `verifyMigration` unter `checks_migration_v1`. Demo-Vorsorgedaten: `node scripts/make-demo-fixture.mjs --nur-vorsorge`.
+
+## Geräte-Abgleich (Runde 6b)
+- Code (16 Zeichen) + Passwort → PBKDF2 → AES-GCM-Schlüssel und Server-Token. Der Server speichert nur den
+  verschlüsselten Stand und den SHA-256 des Tokens, Version für optimistisches Sperren (409).
+- Zusammenführen pro Eintrag (`ls:<key>`, `db:<store>:<id>`), neuer Zeitstempel gewinnt, Gleichstand → Server,
+  Löschungen als Grabstein. Zeitstempel in `sync_meta`, gesetzt von `storageSet/Remove` und `idbPutAll/idbDelete`,
+  erst nach dem Start (`_syncTrack`), damit Seeds und Migrationen nie gewinnen.
+- Gerätebezogene Schlüssel stehen in `SYNC_LS_EXCLUDE` und werden nicht abgeglichen. Neue gerätebezogene
+  Schlüssel dort eintragen. `sync_*` kommt nie ins Backup.
+- Demo-Modus gleicht nie ab.
 
 ## Push-Benachrichtigungen
 - `subscribe.js` speichert pro Gerät Subscription + Fastenstart in Netlify Blobs, `push-check.js` (scheduled)

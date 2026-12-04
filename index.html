@@ -1750,6 +1750,10 @@ button[aria-pressed]:active { transform: scale(.96); }
     <div id="set-content-editor" style="margin-top:12px"></div>
   </div></div></div>
 
+  <div class="h-section" data-section-key="settings:sync"><div class="h-section-row" onclick="toggleSection('settings:sync')"><div class="h-section-title" style="font-size:28px">Abgleich</div><div class="h-section-count"></div><button type="button" class="h-section-chevron" aria-expanded="true" aria-label="Ein-/ausklappen"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg></button></div><div class="h-section-body" id="sb-settings:sync"><div>
+    <div id="set-sync" style="margin-top:12px"></div>
+  </div></div></div>
+
   <div class="h-section" data-section-key="settings:daten"><div class="h-section-row" onclick="toggleSection('settings:daten')"><div class="h-section-title" style="font-size:28px">Daten</div><div class="h-section-count"></div><button type="button" class="h-section-chevron" aria-expanded="true" aria-label="Ein-/ausklappen"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg></button></div><div class="h-section-body" id="sb-settings:daten"><div>
     <div class="h-list" style="margin-top:12px">
       <div class="h-row" onclick="exportAppData()">
@@ -3086,7 +3090,7 @@ function idbPutAll(db, items, storeName = CONTENT_STORE) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
     const store = tx.objectStore(storeName);
-    items.forEach(it => store.put(it));
+    items.forEach(it => { store.put(it); syncTouchDb(storeName, it.id); });
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -3096,6 +3100,7 @@ function idbDelete(db, id, storeName = CONTENT_STORE) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
     tx.objectStore(storeName).delete(id);
+    syncTouchDb(storeName, id);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -7827,6 +7832,7 @@ async function migrateSupplementSetV1() {
 
 function buildSettings() {
   renderMeinTagSettings();
+  renderSyncSettings();
   buildSetRoutineList();
   buildReminderList();
   updateVorsorgeBadge();
@@ -9327,16 +9333,333 @@ function awardXP(actionKey, amount, label, options = {}) {
   return true;
 }
 
+// ══════════════ GERÄTE-ABGLEICH (Runde 6b) ══════════════
+// Ein Abgleich-Code + Passwort verbinden Geräte. Der Datenstand wird im
+// Browser verschlüsselt (AES-GCM, Schlüssel per PBKDF2 aus Code + Passwort)
+// und über /.netlify/functions/sync abgelegt. Zusammengeführt wird pro
+// Eintrag (localStorage-Schlüssel bzw. Datensatz in IndexedDB): der neuere
+// gewinnt, bei Gleichstand der Server. Gelöschtes bleibt als Grabstein
+// (Zeitstempel ohne Wert), damit es nicht zurückkommt.
+// Zeitstempel entstehen erst nach dem Start (_syncTrack), damit Seeds und
+// Migrationen eines neuen Geräts nie über echte Daten gewinnen.
+const SYNC_URL = '/.netlify/functions/sync';
+const SYNC_STORES = [CONTENT_STORE, GOAL_STORE, LOG_STORE, EARNED_STORE, CHECK_STORE];
+const SYNC_LS_EXCLUDE = /^(sync_|backup_|push_|draft:|panel_open_|collapsed|collapse_defaults|settings_fontsize|last_backup_notice_ts|last_export_ts|rehapp_|sw_)/;
+const SYNC_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+var _syncTrack = false, _syncApplying = false, _syncMeta = null, _syncMetaTimer = null, _syncPushTimer = null;
+var _syncBusy = null, _syncPendingReload = false, _syncLastError = "";
+
+function syncEnabled() { return !window.REHAPP_DEMO && !!storageGet('sync_id') && !!storageGet('sync_key'); }
+function syncMeta() {
+  if (!_syncMeta) { try { _syncMeta = JSON.parse(storageGet('sync_meta') || '{}') || {}; } catch (err) { _syncMeta = {}; } }
+  return _syncMeta;
+}
+function syncSaveMetaSoon() {
+  clearTimeout(_syncMetaTimer);
+  _syncMetaTimer = setTimeout(() => { try { localStorage.setItem('sync_meta', JSON.stringify(syncMeta())); } catch (err) {} }, 300);
+}
+// Wird von storageSet/storageRemove und idbPutAll/idbDelete aufgerufen
+function syncTouch(key) {
+  if (!_syncTrack || _syncApplying || window.REHAPP_DEMO) return;
+  syncMeta()[key] = Date.now();
+  syncSaveMetaSoon();
+  if (syncEnabled()) { clearTimeout(_syncPushTimer); _syncPushTimer = setTimeout(() => syncNow(), 3000); }
+}
+// Zuerst _syncTrack prüfen: Diese Funktionen laufen auch, bevor die Konstanten
+// unten initialisiert sind (Aufrufe beim Laden des Skripts).
+function syncTouchLs(key) { if (_syncTrack && !SYNC_LS_EXCLUDE.test(key)) syncTouch('ls:' + key); }
+function syncTouchDb(storeName, id) { if (_syncTrack && SYNC_STORES.includes(storeName)) syncTouch('db:' + storeName + ':' + id); }
+
+// Schlüssel-Reihenfolge-unabhängiger Vergleich
+function syncStable(v) {
+  if (Array.isArray(v)) return '[' + v.map(syncStable).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + syncStable(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+
+async function syncSnapshot(db) {
+  const meta = syncMeta(), out = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (SYNC_LS_EXCLUDE.test(k)) continue;
+    out['ls:' + k] = [meta['ls:' + k] || 0, localStorage.getItem(k)];
+  }
+  for (const st of SYNC_STORES) {
+    if (!db.objectStoreNames.contains(st)) continue;
+    const rows = await idbGetAll(db, st);
+    rows.forEach(r => { out['db:' + st + ':' + r.id] = [meta['db:' + st + ':' + r.id] || 0, r]; });
+  }
+  // Grabsteine: Zeitstempel ohne Eintrag
+  Object.keys(meta).forEach(k => { if (!(k in out) && meta[k] && !(k.startsWith('ls:') && SYNC_LS_EXCLUDE.test(k.slice(3)))) out[k] = [meta[k], null]; });
+  return out;
+}
+// Reine Zusammenführung: neuer gewinnt, Gleichstand → Server
+function syncMerge(local, remote) {
+  const merged = {};
+  new Set([...Object.keys(local), ...Object.keys(remote)]).forEach(k => {
+    const l = local[k], r = remote[k];
+    merged[k] = !l ? r : !r ? l : (l[0] > r[0] ? l : r);
+  });
+  return merged;
+}
+function syncDiffers(a, b) {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) {
+    const x = a[k], y = b[k];
+    if (!x || !y || x[0] !== y[0] || syncStable(x[1]) !== syncStable(y[1])) return true;
+  }
+  return false;
+}
+// Schreibt alles lokal, was sich durch den Abgleich geändert hat. Gibt die Zahl der Änderungen zurück.
+async function syncApply(db, local, merged) {
+  let changed = 0;
+  const meta = syncMeta();
+  _syncApplying = true;
+  try {
+    for (const k of Object.keys(merged)) {
+      const m = merged[k], l = local[k];
+      if (l && syncStable(l[1]) === syncStable(m[1])) { if (m[0]) meta[k] = m[0]; continue; }
+      if (k.startsWith('ls:')) {
+        const key = k.slice(3);
+        if (SYNC_LS_EXCLUDE.test(key)) continue;
+        try { if (m[1] === null) localStorage.removeItem(key); else localStorage.setItem(key, m[1]); } catch (err) { continue; }
+      } else {
+        const rest = k.slice(3), cut = rest.indexOf(':');
+        const st = rest.slice(0, cut), id = rest.slice(cut + 1);
+        if (!db.objectStoreNames.contains(st)) continue;
+        if (m[1] === null) await idbDelete(db, id, st); else await idbPutAll(db, [m[1]], st);
+      }
+      if (m[0]) meta[k] = m[0];
+      changed++;
+    }
+  } finally { _syncApplying = false; }
+  try { localStorage.setItem('sync_meta', JSON.stringify(meta)); } catch (err) {}
+  return changed;
+}
+
+// ── Krypto ──
+const syncB64 = buf => { let s = ''; new Uint8Array(buf).forEach(b => { s += String.fromCharCode(b); }); return btoa(s); };
+const syncUnB64 = str => Uint8Array.from(atob(str), c => c.charCodeAt(0));
+function syncNormCode(code) { return String(code || '').toUpperCase().replace(/[^A-Z2-9]/g, ''); }
+function syncFormatCode(code) { return code.replace(/(.{4})(?=.)/g, '$1-'); }
+function syncNewCode() {
+  const r = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(r, b => SYNC_CODE_CHARS[b % 32]).join('');
+}
+async function syncDerive(code, pass) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode('rehapp-sync-v1:' + code), iterations: 250000 }, base, 512));
+  return { key: syncB64(bits.slice(0, 32)), token: Array.from(bits.slice(32), b => b.toString(16).padStart(2, '0')).join('') };
+}
+async function syncCryptoKey() {
+  return crypto.subtle.importKey('raw', syncUnB64(storageGet('sync_key')), 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+async function syncPipe(bytes, stream) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+}
+async function syncEncrypt(obj) {
+  let bytes = new TextEncoder().encode(JSON.stringify(obj)), z = 0;
+  if (typeof CompressionStream === 'function') { bytes = await syncPipe(bytes, new CompressionStream('gzip')); z = 1; }
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await syncCryptoKey(), bytes);
+  return { v: 1, z, iv: syncB64(iv), ct: syncB64(ct) };
+}
+async function syncDecrypt(env) {
+  let bytes = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: syncUnB64(env.iv) }, await syncCryptoKey(), syncUnB64(env.ct)));
+  if (env.z) bytes = await syncPipe(bytes, new DecompressionStream('gzip'));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+// ── Server ──
+async function syncFetchRemote(signal) {
+  const res = await fetch(`${SYNC_URL}?id=${storageGet('sync_id')}`, { headers: { 'x-sync-token': storageGet('sync_token') }, cache: 'no-store', signal });
+  if (res.status === 404) return { version: 0, state: {} };
+  if (res.status === 403) throw new Error('Passwort passt nicht mehr');
+  if (!res.ok) throw new Error('Server antwortet nicht');
+  const body = await res.json();
+  const plain = await syncDecrypt(body.data);
+  return { version: body.version, state: plain.state || {} };
+}
+async function syncPush(state, expected) {
+  const res = await fetch(SYNC_URL, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+    body: JSON.stringify({ id: storageGet('sync_id'), token: storageGet('sync_token'), expected, data: await syncEncrypt({ v: 1, state }) }),
+  });
+  if (res.status === 409) return null;
+  if (!res.ok) throw new Error(res.status === 413 ? 'Datenstand zu groß' : 'Server antwortet nicht');
+  return (await res.json()).version;
+}
+// Ein Abgleich: holen, zusammenführen, lokal schreiben, hochladen.
+async function syncRound(db, signal) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const remote = await syncFetchRemote(signal);
+    const local = await syncSnapshot(db);
+    const merged = syncMerge(local, remote.state);
+    const changed = await syncApply(db, local, merged);
+    if (!syncDiffers(merged, remote.state)) { storageSet('sync_last', String(Date.now())); return changed; }
+    const v = await syncPush(merged, remote.version);
+    if (v !== null) { storageSet('sync_version', String(v)); storageSet('sync_last', String(Date.now())); return changed; }
+    // 409: ein anderes Gerät war schneller, noch einmal
+  }
+  throw new Error('Zu viele gleichzeitige Änderungen');
+}
+// Beim Start vor dem Laden der Daten, höchstens 2,5 s, damit nichts neu geladen werden muss.
+async function syncAtStartup() {
+  if (!syncEnabled() || !navigator.onLine) return;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  let db = null;
+  try {
+    db = await openContentDB();
+    await syncRound(db, ctrl.signal);
+    _syncLastError = '';
+  } catch (err) {
+    _syncLastError = err.name === 'AbortError' ? '' : err.message;
+  } finally {
+    clearTimeout(timer);
+    if (db) db.close();
+  }
+}
+function syncUiBusy() {
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  return !!document.querySelector('.h-sheet-overlay.open, .open[role="dialog"], #player-overlay.open');
+}
+function syncReloadWhenIdle() {
+  if (_syncPendingReload) return;
+  _syncPendingReload = true;
+  const tryReload = () => { if (!syncUiBusy()) { location.reload(); return; } setTimeout(tryReload, 3000); };
+  tryReload();
+}
+async function syncNow({ manual = false } = {}) {
+  if (!syncEnabled() || !_contentDB) return;
+  if (_syncBusy) return _syncBusy;
+  _syncBusy = (async () => {
+    try {
+      if (!navigator.onLine) throw new Error('Offline, Abgleich folgt später');
+      const changed = await syncRound(_contentDB);
+      _syncLastError = '';
+      if (changed) syncReloadWhenIdle();
+      else if (manual) toast('Alles auf dem neuesten Stand');
+    } catch (err) {
+      _syncLastError = err.message || 'Abgleich fehlgeschlagen';
+      if (manual) toast(_syncLastError);
+    } finally {
+      _syncBusy = null;
+      renderSyncSettings();
+    }
+  })();
+  return _syncBusy;
+}
+function startSyncLoop() {
+  _syncTrack = true;
+  if (!syncEnabled()) return;
+  syncNow();
+  setInterval(() => { if (!document.hidden) syncNow(); }, 5 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+  window.addEventListener('online', () => syncNow());
+}
+
+// ── Setup → Abgleich ──
+let _syncForm = null; // null | 'neu' | 'verbinden'
+function renderSyncSettings() {
+  const el = document.getElementById('set-sync');
+  if (!el) return;
+  const field = (id, label, type, extra = '') => `<label class="h-meta" for="${id}" style="display:block;margin:12px 0 4px">${label}</label>
+    <input id="${id}" type="${type}" ${extra} style="width:100%;min-height:44px;background:transparent;border:1px solid var(--line);padding:8px 12px;color:var(--ink);font-size:16px;border-radius:10px;font-family:inherit">`;
+  const pill = (label, fn, gelb) => `<button type="button" class="h-pill ${gelb ? 'h-pill--shadow' : 'h-pill--outline'}"${gelb ? ' data-gelb="aktion"' : ''} style="min-height:44px;padding:0 16px;font-size:15px" onclick="${fn}">${label}</button>`;
+  if (syncEnabled()) {
+    const last = parseInt(storageGet('sync_last') || '0', 10);
+    const when = last ? new Date(last).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'noch nie';
+    el.innerHTML = `<div class="h-list">
+      <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Abgleich-Code</div><div class="h-row-meta" style="font-variant-numeric:tabular-nums;letter-spacing:.04em">${syncFormatCode(storageGet('sync_id'))}</div></div>
+        <button type="button" class="h-pill h-pill--outline" style="min-height:44px;padding:0 14px;font-size:14px" onclick="copySyncCode()">Code kopieren</button></div>
+      <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">${_syncBusy ? 'Gleicht ab …' : 'Zuletzt abgeglichen: ' + when}</div>${_syncLastError ? `<div class="h-row-meta">${escapeHtml(_syncLastError)}</div>` : '<div class="h-row-meta">Automatisch beim Öffnen und nach jeder Änderung</div>'}</div></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${pill('Jetzt abgleichen', 'syncNow({ manual: true })')}${pill('Abgleich beenden', 'confirmSyncOff()')}</div>
+    <div class="h-meta" style="margin-top:12px">Auf einem weiteren Gerät: Setup → Abgleich → „Mit Code verbinden“, denselben Code und dasselbe Passwort eingeben.</div>`;
+    return;
+  }
+  if (window.REHAPP_DEMO) { el.innerHTML = '<div class="h-meta">Im Demo-Modus nicht verfügbar.</div>'; return; }
+  const intro = `<div class="h-meta" style="margin-bottom:12px">Gleicht deine Daten zwischen iPhone, iPad und Mac ab. Verschlüsselt mit deinem Passwort, ohne Konto. Das Passwort lässt sich nicht wiederherstellen.</div>`;
+  if (_syncForm === 'neu') {
+    el.innerHTML = intro + field('sync-pass', 'Passwort (mindestens 8 Zeichen)', 'password', 'autocomplete="new-password"') + field('sync-pass2', 'Passwort wiederholen', 'password', 'autocomplete="new-password"') +
+      `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${pill('Abgleich starten', 'createSync()', true)}${pill('Abbrechen', 'setSyncForm(null)')}</div>`;
+  } else if (_syncForm === 'verbinden') {
+    el.innerHTML = intro + field('sync-code', 'Abgleich-Code', 'text', 'autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX"') + field('sync-pass', 'Passwort', 'password', 'autocomplete="current-password"') +
+      `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${pill('Gerät verbinden', 'joinSync()', true)}${pill('Abbrechen', 'setSyncForm(null)')}</div>`;
+  } else {
+    el.innerHTML = intro + `<div style="display:flex;gap:8px;flex-wrap:wrap">${pill('Abgleich einrichten', "setSyncForm('neu')")}${pill('Mit Code verbinden', "setSyncForm('verbinden')")}</div>`;
+  }
+}
+function setSyncForm(f) { _syncForm = f; renderSyncSettings(); const i = document.querySelector('#set-sync input'); if (i) i.focus(); }
+function copySyncCode() {
+  const code = syncFormatCode(storageGet('sync_id') || '');
+  if (navigator.clipboard) navigator.clipboard.writeText(code).then(() => toast('Code kopiert'), () => toast(code));
+  else toast(code);
+}
+async function syncConfigure(code, pass) {
+  const d = await syncDerive(code, pass);
+  storageSet('sync_id', code); storageSet('sync_key', d.key); storageSet('sync_token', d.token);
+}
+function syncClearConfig() { ['sync_id', 'sync_key', 'sync_token', 'sync_version', 'sync_last'].forEach(k => storageRemove(k)); }
+async function createSync() {
+  const p1 = document.getElementById('sync-pass').value, p2 = document.getElementById('sync-pass2').value;
+  if (p1.length < 8) { toast('Das Passwort braucht mindestens 8 Zeichen'); return; }
+  if (p1 !== p2) { toast('Die beiden Passwörter sind verschieden'); return; }
+  toast('Abgleich wird eingerichtet …');
+  try {
+    await syncConfigure(syncNewCode(), p1);
+    await syncRound(_contentDB);
+    _syncForm = null; _syncTrack = true;
+    renderSyncSettings();
+    toast('Abgleich läuft. Code und Passwort für das nächste Gerät notieren.');
+    startSyncLoop();
+  } catch (err) {
+    syncClearConfig();
+    toast('Einrichten fehlgeschlagen: ' + (err.message || 'Netz prüfen'));
+    renderSyncSettings();
+  }
+}
+async function joinSync() {
+  const code = syncNormCode(document.getElementById('sync-code').value), pass = document.getElementById('sync-pass').value;
+  if (code.length !== 16) { toast('Der Code hat 16 Zeichen'); return; }
+  if (!pass) { toast('Bitte das Passwort eingeben'); return; }
+  toast('Verbinde …');
+  try {
+    await syncConfigure(code, pass);
+    const res = await fetch(`${SYNC_URL}?id=${code}`, { headers: { 'x-sync-token': storageGet('sync_token') }, cache: 'no-store' });
+    if (res.status === 404) throw new Error('Kein Abgleich mit diesem Code gefunden');
+    if (res.status === 403) throw new Error('Code und Passwort passen nicht zusammen');
+    if (!res.ok) throw new Error('Server antwortet nicht');
+    await syncRound(_contentDB);
+    toast('Gerät verbunden');
+    location.reload();
+  } catch (err) {
+    syncClearConfig();
+    toast(err.message || 'Verbinden fehlgeschlagen');
+    renderSyncSettings();
+  }
+}
+function confirmSyncOff() {
+  openConfirmDialog({
+    title: 'Abgleich auf diesem Gerät beenden?',
+    body: 'Deine Daten bleiben auf diesem Gerät. Die anderen Geräte gleichen weiter untereinander ab.',
+    confirmLabel: 'Abgleich beenden',
+    onConfirm: () => { syncClearConfig(); _syncLastError = ''; renderSyncSettings(); toast('Abgleich beendet'); },
+  });
+}
+
 function storageGet(key) {
   try { return window.localStorage.getItem(key); }
   catch (err) { console.warn('Storage read failed', err); return null; }
 }
 function storageSet(key, value) {
-  try { window.localStorage.setItem(key, value); return true; }
+  try { window.localStorage.setItem(key, value); syncTouchLs(key); return true; }
   catch (err) { console.warn('Storage write failed', err); toast('Lokaler Speicher nicht verfügbar'); return false; }
 }
 function storageRemove(key) {
-  try { window.localStorage.removeItem(key); }
+  try { window.localStorage.removeItem(key); syncTouchLs(key); }
   catch (err) { console.warn('Storage remove failed', err); }
 }
 async function ensurePersistentStorage() {
@@ -9473,6 +9796,7 @@ function exportAppData() {
   const payload = {};
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
+    if (key.startsWith('sync_')) continue; // Abgleich-Schlüssel gehören nicht ins Backup
     payload[key] = localStorage.getItem(key);
   }
   const content = getItems({});
@@ -9645,6 +9969,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Gespeicherte Einstellungen sofort anwenden
   const savedFs = storageGet('settings_fontsize');
   if (savedFs) applyFontSize(parseInt(savedFs, 10));
+  // Abgleich vor dem Laden der Daten (höchstens 2,5 s)
+  await syncAtStartup();
 
   const todayDateEl = document.getElementById('today-date');
   if (todayDateEl) todayDateEl.textContent = new Date().toLocaleDateString('de-DE', { weekday:'long', day:'numeric', month:'long' }).toUpperCase();
@@ -9692,6 +10018,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   updateNotificationStatus();
   maybeShowBackupReminder();
   handleQuickAction();
+  startSyncLoop();
   const backupInput = document.getElementById('backup-import');
   if (backupInput) backupInput.addEventListener('change', event => importAppDataFromFile(event.target.files[0]));
 
