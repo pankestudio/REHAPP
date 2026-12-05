@@ -15,10 +15,13 @@ Medizinisches Rehabilitationsprotokoll, kein Essstörungs-Kontext.
 
 ## Branches und Deploy
 - Arbeit auf `feature/hybrid`. `main` = Live-Stand. Der Garbicz-Branch wird **nie** in REHAPP gemergt.
-- Test: `npm run deploy:test` (= Build + Vergleichsseite + `npx netlify-cli deploy --alias hybrid`) → https://hybrid--rehapp.netlify.app
-- Live: `npm run deploy:prod`. **Nie ohne ausdrückliches OK des Nutzers im Chat.** Vorher Backup der echten Daten.
-- Vor jedem Deploy `CACHE_NAME` in Zeile 1 von `sw.js` erhöhen: `rehapp-JJJJ-MM-TT-rundeX`.
-- `.env` nie committen. `VAPID_PRIVATE` bleibt ein Netlify-Secret.
+- **Live läuft auf dem Hetzner-Server** unter https://rehapp.pankestudio.com (Konfiguration im Repo-Ordner
+  `2612-Server`). Der Server holt `main` jede Minute von GitHub, baut (`npm run build`) und schaltet live.
+  Die Netlify-Funktionen laufen dort unverändert in einem Runner, `@netlify/blobs` ist durch Dateien ersetzt.
+- **Push oder Merge auf `main` = live.** Nie ohne ausdrückliches OK des Nutzers im Chat.
+- Einen Test-Link gibt es dort nicht mehr. Prüfen lokal im Demo-Modus (`npm run check`) vor dem Merge.
+- Vor jedem Merge auf `main` `CACHE_NAME` in Zeile 1 von `sw.js` erhöhen: `rehapp-JJJJ-MM-TT-name`.
+- `.env` nie committen. `VAPID_PRIVATE` liegt in `2612-Server/stack/env/rehapp.env` (nie in git).
 - Nur **eine** Sitzung (Claude Code oder Claude im Chat) arbeitet gleichzeitig im Repo. Sonst überschreiben
   sich die Änderungen in `index.html` gegenseitig.
 

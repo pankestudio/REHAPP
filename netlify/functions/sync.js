@@ -52,7 +52,8 @@ async function handle(event, store) {
     const data = body.data;
     if (!ID_RE.test(id) || !TOKEN_RE.test(token) || !Number.isInteger(expected) || expected < 0) return json(400, { error: 'Ungültige Anfrage' });
     if (!data || typeof data !== 'object' || typeof data.ct !== 'string' || typeof data.iv !== 'string') return json(400, { error: 'Daten fehlen' });
-    const rec = await store.get(id, { type: 'json' });
+    const got = await store.getWithMetadata(id, { type: 'json' });
+    const rec = got ? got.data : null;
     const tokenHash = sha(token);
     if (rec) {
       if (!sameHash(rec.tokenHash, tokenHash)) return json(403, { error: 'Passwort passt nicht' });
@@ -61,7 +62,10 @@ async function handle(event, store) {
       return json(404, { error: 'Unbekannter Code' });
     }
     const version = (rec ? rec.version : 0) + 1;
-    await store.setJSON(id, { version, tokenHash, data, updatedAt: new Date().toISOString() });
+    // Nur schreiben, wenn zwischen Lesen und Schreiben niemand anderes geschrieben hat
+    const res = await store.setJSON(id, { version, tokenHash, data, updatedAt: new Date().toISOString() },
+      got ? { onlyIfMatch: got.etag } : { onlyIfNew: true });
+    if (res && res.modified === false) return json(409, { version: rec ? rec.version + 1 : 1 });
     return json(200, { version });
   }
 
