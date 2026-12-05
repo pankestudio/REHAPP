@@ -198,12 +198,13 @@ body {
 .page.active { display: block; }
 
 /* ════════════════ RESPONSIVE SHELL — Runde 5 Punkt 1 ════════════════
-   < 768px: BottomNav, eine Spalte (unverändert).
-   768–1023px: Icon-Leiste links (h-rail, 80px) + eine Inhaltsspalte bis 720px.
+   < 700px: BottomNav, eine Spalte (unverändert).
+   700–1023px: Icon-Leiste links (h-rail, 80px) + eine Inhaltsspalte bis 720px
+   (700 statt 768, damit das iPad mini hochkant mit 744px nicht als Handy gilt).
    ≥ 1024px: Seitenleiste links (h-sidenav, 248px) + mehrspaltiger Inhalt. */
 .h-rail, .h-sidenav { display: none; }
 
-@media (min-width: 768px) {
+@media (min-width: 700px) {
   .h-shell { display: flex; align-items: stretch; }
   .h-shell .h-nav { display: none; }
   .app { flex: 1; min-width: 0; max-width: none; margin: 0; }
@@ -1039,11 +1040,12 @@ button[aria-pressed]:active { transform: scale(.96); }
       </div>
 
       <div class="h-meta" style="margin-bottom:10px">Alkohol</div>
-      <div class="h-seg" style="margin-bottom:24px">
+      <div class="h-seg" style="margin-bottom:8px">
         <button type="button" class="h-seg-btn alcohol-btn" aria-pressed="false" data-val="kein" onclick="selectAlcohol(this,'kein')">Kein Alkohol<svg class="h-seg-ellipse" viewBox="0 0 80 40" preserveAspectRatio="none" aria-hidden="true"><path d="M44 4C64 3 78 10 77 20S62 37 40 37 3 31 3 20 18 5 46 6"/></svg></button>
         <button type="button" class="h-seg-btn alcohol-btn" aria-pressed="false" data-val="rahmen" onclick="selectAlcohol(this,'rahmen')">Höchstens 2 Gläser<svg class="h-seg-ellipse" viewBox="0 0 80 40" preserveAspectRatio="none" aria-hidden="true"><path d="M44 4C64 3 78 10 77 20S62 37 40 37 3 31 3 20 18 5 46 6"/></svg></button>
         <button type="button" class="h-seg-btn alcohol-btn" aria-pressed="false" data-val="mehr" onclick="selectAlcohol(this,'mehr')">Mehr<svg class="h-seg-ellipse" viewBox="0 0 80 40" preserveAspectRatio="none" aria-hidden="true"><path d="M44 4C64 3 78 10 77 20S62 37 40 37 3 31 3 20 18 5 46 6"/></svg></button>
       </div>
+      <div class="h-meta" id="checkin-alc-week" style="margin-bottom:24px"></div>
 
       <div class="h-meta" style="margin-bottom:6px">Verzicht heute gehalten</div>
       <div class="h-list" id="checkin-held-list" style="margin-bottom:24px"></div>
@@ -4031,7 +4033,8 @@ async function answerCounter(c, held) {
   } else if (held === false) {
     c.since = dayKeyAdd(today, 1); // Rückfall: neue Serie beginnt morgen
   } // null: heute offen lassen
-  c.held = c.held.filter(d => d >= c.since).sort();
+  // Ältere Tage bleiben gespeichert (Wochenblick Alkohol), gezählt wird ab since
+  c.held = [...new Set(c.held)].sort().slice(-400);
   c.answer.val = held === true ? 'held' : held === false ? 'broken' : null;
   await saveGoal(c);
 }
@@ -4733,7 +4736,7 @@ function addWaterLiters(delta) {
 // tally_target_{key}. Ziel erreicht = einmal am Tag XP.
 const TALLY_MODULES = [
   { key: 'liegestuetze', title: 'Liegestütze', step: 10, target: 50, min: 10, max: 300, xp: 15 },
-  { key: 'schritte', title: 'Schritte', step: 1000, target: 8000, min: 1000, max: 30000, xp: 15 },
+  { key: 'schritte', title: 'Schritte', step: 1000, target: 7000, min: 1000, max: 30000, xp: 15 },
 ];
 function getTallyDef(key) { return TALLY_MODULES.find(t => t.key === key); }
 function getTallyTarget(key) {
@@ -5154,6 +5157,7 @@ function openAbendCheckin() {
   document.querySelectorAll('#abend-checkin-overlay .mood-btn').forEach(b => b.classList.toggle('active', b.textContent === storageGet('mood_' + new Date().toDateString())));
   const savedAlcohol = storageGet('alcohol_' + todayKey);
   document.querySelectorAll('#abend-checkin-overlay .alcohol-btn').forEach(b => b.classList.toggle('active', b.dataset.val === savedAlcohol));
+  renderAlcoholWeek();
   document.getElementById('checkin-up-text').value = storageGet('gratitude_' + todayKey) || '';
   renderCheckinHeldList();
   _checkinTriggerEl = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -5189,6 +5193,32 @@ document.addEventListener('keydown', e => {
 // since auf heute, genau wie der bestehende "Neu beginnen"-Button
 // (resetCounter()). Bei "Mehr"/"Höchstens 2 Gläser" gibt es bewusst keinen
 // Kommentar und keinen Warnton — die Serie endet einfach still.
+// Wochenblick Alkohol (Entscheidung 02.12.): Ziel 7 alkoholfreie Tage,
+// Hinweis bei mehr als 2 Trinktagen oder einem Tag mit mehr als 2 Gläsern.
+// Woche = Montag bis heute. Alkoholfrei zählt die Check-in-Antwort "Kein
+// Alkohol" oder ein abgehakter "Kein Alkohol"-Zähler.
+function alcoholWeekStats(today = getLocalDateKey()) {
+  const d = new Date(today + 'T12:00:00');
+  const monday = dayKeyAdd(today, -((d.getDay() + 6) % 7));
+  const noAlc = getGoal('goal-from-no_alcohol');
+  let free = 0, drinkDays = 0, heavy = 0, days = 0;
+  for (let k = monday; k <= today; k = dayKeyAdd(k, 1)) {
+    days++;
+    const v = storageGet('alcohol_' + k);
+    if (v === 'rahmen' || v === 'mehr') { drinkDays++; if (v === 'mehr') heavy++; }
+    else if (v === 'kein' || (noAlc && (noAlc.held || []).includes(k))) free++;
+  }
+  return { free, drinkDays, heavy, days };
+}
+function renderAlcoholWeek() {
+  const el = document.getElementById('checkin-alc-week');
+  if (!el) return;
+  const w = alcoholWeekStats();
+  let txt = `Diese Woche ${w.free} von ${w.days} ${w.days === 1 ? 'Tag' : 'Tagen'} alkoholfrei · Ziel: alle 7.`;
+  if (w.heavy) txt += ' An einem Tag waren es mehr als 2 Gläser.';
+  else if (w.drinkDays > 2) txt += ` ${w.drinkDays} Trinktage, empfohlen sind höchstens 2.`;
+  el.textContent = txt;
+}
 async function selectAlcohol(btn, val) {
   activateSegBtn(btn, document.querySelectorAll('#abend-checkin-overlay .alcohol-btn'));
   const todayKey = getLocalDateKey();
@@ -5199,6 +5229,7 @@ async function selectAlcohol(btn, val) {
   const imRahmen = getGoal('goal-im-rahmen');
   if (noAlc) await answerCounter(noAlc, val === 'kein');
   if (imRahmen) await answerCounter(imRahmen, val !== 'mehr');
+  renderAlcoholWeek();
   buildHeuteScreen();
 }
 
@@ -7803,6 +7834,15 @@ function renderMeinTagSettings() {
 // umstellen. Nichts wird gelöscht, nur aktiv/inaktiv gesetzt; Mengen der
 // bestehenden Einträge bleiben, die zwei neuen stehen auf "lt. Packung".
 const SUPP_SET_V1_ACTIVE = ['supp-vitamin-c', 'supp-omega-3-epa-dha', 'supp-kollagen-typ-i-ii', 'supp-magnesium-bisglycinate', 'supp-d3-k2-kombi', 'supp-calcium'];
+async function migrateVitaminD800V1() {
+  if (storageGet('supp_vitd_800_v1') === '1') return;
+  const it = getItems({ type: 'supplement' }).find(i => i.id === 'supp-d3-k2-kombi');
+  if (it && it.dose === 'lt. Packung') {
+    const caution = 'Ohne Bluttest höchstens 800 IE Vitamin D am Tag, vor allem von Oktober bis März. Mehr nur nach Laborwert und ärztlicher Rücksprache.';
+    await saveItem({ ...it, dose: 'bis 800 IE D3', details: { ...(it.details || {}), caution: [caution, it.details && it.details.caution].filter(Boolean).join(' ') } });
+  }
+  storageSet('supp_vitd_800_v1', '1');
+}
 async function migrateSupplementSetV1() {
   if (storageGet('supplement_set_v1') === '1') return;
   const all = getItems({ type: 'supplement' });
@@ -9988,6 +10028,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await initContentStore();
   if (window.REHAPP_DEMO) await loadDemoFixture();
   await migrateSupplementSetV1();
+  await migrateVitaminD800V1();
   await initGoalsStore();
   await migrateCounterHeldV1();
   await seedExercisesIfNeeded();
