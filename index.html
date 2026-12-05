@@ -53,8 +53,10 @@
   // &theme=night|light für Prüfungen und Screenshots (Demo-Speicher ist frisch)
   var th = /[?&]theme=(night|light|auto|system)/.exec(location.search);
   if (th) store.theme_mode = th[1];
-  var pp = /[?&]paper=(plan|loeschpapier|altpapier|washi)/.exec(location.search);
+  var pp = /[?&]paper=([a-z]+)/.exec(location.search);
   if (pp) store.paper = pp[1];
+  var pn = /[?&]paper_night=([a-z]+)/.exec(location.search);
+  if (pn) store.paper_night = pn[1];
   var has = function (k) { return Object.prototype.hasOwnProperty.call(store, k); };
   var mem = {
     getItem: function (k) { return has(k) ? String(store[k]) : null; },
@@ -70,6 +72,38 @@
 })();
 </script>
 <script>
+// Papiere: Tokens und Hintergrund pro Papier. Tagsüber 'paper', nachts
+// 'paper_night'. Kontrast: --muted/--faint halten ≥ 4,5:1 gegen --paper.
+window.REHAPP_PAPERS = {
+  day: [
+    { id: 'plan', label: 'Plan', meta: 'Glatt, wie bisher', sw: '#F3F2EE' },
+    { id: 'reispapier', label: 'Reispapier', meta: 'Fast weiß, warm, ein paar Fasern', t: { '--paper': '#F2ECE5', '--grid': '#E7E0D8', '--line': '#D8D0C6', '--muted': '#5C5650', '--faint': '#5F5953', '--nav-off': '#5F5953' }, bg: 'url(papers/reispapier.webp) 0 0 / 512px 512px' },
+    { id: 'washi', label: 'Washi', meta: 'Creme mit hellen Fasern', t: { '--paper': '#EFE3CE', '--grid': '#E4D7C0', '--line': '#D5C6AC', '--muted': '#5A5244', '--faint': '#5E5648', '--nav-off': '#5E5648' }, bg: 'url(papers/washi.webp) 0 0 / 512px 512px' },
+    { id: 'altpapier', label: 'Altpapier', meta: 'Beige mit Fasern und Sprenkeln', t: { '--paper': '#E9E2D6', '--grid': '#DED6C8', '--line': '#CFC5B4', '--muted': '#57524A', '--faint': '#5B554C', '--nav-off': '#5B554C' }, bg: 'url(papers/altpapier.webp) 0 0 / 512px 512px' },
+    { id: 'loeschpapier', label: 'Löschpapier', meta: 'Zartrosa, leicht wolkig', t: { '--paper': '#F2E1DE', '--grid': '#E8D3CF', '--line': '#D8C2BE', '--muted': '#5C5552', '--faint': '#5E5652', '--nav-off': '#5E5652' }, bg: 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'300\' height=\'300\'%3E%3Cfilter id=\'a\' x=\'0\' y=\'0\' width=\'100%25\' height=\'100%25\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.011\' numOctaves=\'3\' seed=\'11\' stitchTiles=\'stitch\'/%3E%3CfeColorMatrix values=\'0 0 0 0 0.66 0 0 0 0 0.40 0 0 0 0 0.42 2.6 0 0 0 -1.05\'/%3E%3C/filter%3E%3Cfilter id=\'b\' x=\'0\' y=\'0\' width=\'100%25\' height=\'100%25\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.9\' numOctaves=\'1\' seed=\'3\' stitchTiles=\'stitch\'/%3E%3CfeColorMatrix values=\'0 0 0 0 0.45 0 0 0 0 0.30 0 0 0 0 0.30 1.6 0 0 0 -0.75\'/%3E%3C/filter%3E%3Crect width=\'300\' height=\'300\' filter=\'url(%23a)\' opacity=\'0.16\'/%3E%3Crect width=\'300\' height=\'300\' filter=\'url(%23b)\' opacity=\'0.10\'/%3E%3C/svg%3E"); --paper-tex-size: 300px 300px 0 0 / 300px 300px' },
+    { id: 'nebel', label: 'Nebel', meta: 'Kühles Weiß, nach unten hellblau', t: { '--paper': '#E8EFF0', '--grid': '#DCE5E7', '--line': '#C9D6DA', '--muted': '#4C585C', '--faint': '#505C61', '--nav-off': '#505C61' }, bg: 'linear-gradient(to bottom, rgba(196,222,230,0) 25%, rgba(168,206,218,.55) 100%), url(papers/nebel.webp) 0 0 / 512px 512px' },
+    { id: 'tuschberge', label: 'Tuschberge', meta: 'Hellgrau, unten Berge im Dunst', t: { '--paper': '#EAEAE7', '--grid': '#DFDFDA', '--line': '#CFCFC8', '--muted': '#55554F', '--faint': '#585852', '--nav-off': '#585852' }, bg: 'url(papers/berge.svg) center bottom / max(100%, 1400px) auto no-repeat, url(papers/tuschberge.webp) 0 0 / 512px 512px' },
+  ],
+  night: [
+    { id: 'tusche', label: 'Tusche', meta: 'Fast schwarz, wie bisher', sw: '#15150F' },
+    { id: 'denim', label: 'Denim', meta: 'Jeansblau, wolkig', t: { '--paper': '#3C5C8E', '--ink': '#F7F6F2', '--muted': '#D6DEEC', '--faint': '#CBD5E7', '--nav-off': '#CBD5E7', '--line': '#5C79A6', '--grid': '#41619A', '--lock': '#7D93B8' }, bg: 'url(papers/denim.webp) 0 0 / 512px 512px' },
+    { id: 'rauchblau', label: 'Rauchblau', meta: 'Graublau, ruhig', t: { '--paper': '#3E5462', '--ink': '#F5F4F0', '--muted': '#C9D3D9', '--faint': '#BFCAD1', '--nav-off': '#BFCAD1', '--line': '#56707F', '--grid': '#465D6C', '--lock': '#6E8593' }, bg: 'url(papers/rauchblau.webp) 0 0 / 512px 512px' },
+    { id: 'schiefer', label: 'Schiefer', meta: 'Dunkles Schiefergrau', t: { '--paper': '#2F3D4A', '--ink': '#F5F4F0', '--muted': '#B8C2CB', '--faint': '#A9B4BF', '--nav-off': '#A9B4BF', '--line': '#46586A', '--grid': '#374756', '--lock': '#5C6C7B' }, bg: 'url(papers/schiefer.webp) 0 0 / 512px 512px' },
+  ],
+};
+window.rehappApplyPaper = function (night) {
+  var root = document.documentElement, P = window.REHAPP_PAPERS;
+  var list = night ? P.night : P.day, other = night ? P.day : P.night;
+  var id = localStorage.getItem(night ? 'paper_night' : 'paper');
+  var pp = list.filter(function (x) { return x.id === id; })[0] || list[0];
+  // erst alle Papier-Tokens entfernen, dann die des gewählten Papiers setzen
+  P.day.concat(P.night).forEach(function (x) { if (x.t) Object.keys(x.t).forEach(function (k) { root.style.removeProperty(k); }); });
+  root.style.removeProperty('--paper-bg');
+  if (pp.t) Object.keys(pp.t).forEach(function (k) { root.style.setProperty(k, pp.t[k]); });
+  if (pp.bg) root.style.setProperty('--paper-bg', pp.bg);
+  if (pp === list[0]) root.removeAttribute('data-paper'); else root.setAttribute('data-paper', pp.id);
+  return pp.id;
+};
 // Runde 6a Punkt 5: Nachtmodus vor dem ersten Paint setzen, sonst blitzt
 // nachts kurz die helle Fläche auf. Dieselbe Regel wie resolveNightTheme().
 (function () {
@@ -83,8 +117,7 @@
       night = start > 300 ? (m >= start || m < 300) : (m >= start && m < 300);
     }
     if (night) document.documentElement.setAttribute('data-theme', 'nacht');
-    var paper = localStorage.getItem('paper');
-    if (paper && paper !== 'plan') document.documentElement.setAttribute('data-paper', paper);
+    window.rehappApplyPaper(night);
   } catch (e) {}
 })();
 </script>
@@ -137,23 +170,13 @@
   --paper: #14140F; --ink: #F4F3EF; --muted: #A8A496; --faint: #8E8A7E;
   --nav-off: #8E8A7E; --line: #36352D; --grid: #22211B; --lock: #4F4D44;
 }
-/* Papiere (Setup → Darstellung). Nur tagsüber, nachts bleibt Tusche.
-   Grautöne je Papier nachgedunkelt, damit Text und Tabs ≥ 4,6:1 halten.
-   Struktur als ruhige Wolkigkeit, bewusst ohne Fasern oder Flecken. */
-:root[data-paper="loeschpapier"]:not([data-theme="nacht"]) {
-  --paper: #F2E1DE; --grid: #E8D3CF; --line: #D8C2BE; --muted: #5C5552; --faint: #5E5652; --nav-off: #5E5652;
-  --paper-tex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='a' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.011' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.66 0 0 0 0 0.40 0 0 0 0 0.42 2.6 0 0 0 -1.05'/%3E%3C/filter%3E%3Cfilter id='b' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='1' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.30 0 0 0 0 0.30 1.6 0 0 0 -0.75'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23a)' opacity='0.16'/%3E%3Crect width='300' height='300' filter='url(%23b)' opacity='0.10'/%3E%3C/svg%3E"); --paper-tex-size: 300px 300px;
-}
-:root[data-paper="altpapier"]:not([data-theme="nacht"]) {
-  --paper: #EFE6D3; --grid: #E4D9C2; --line: #D3C6AC; --muted: #5B5548; --faint: #5E574B; --nav-off: #5E574B;
-  --paper-tex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='m' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.018' numOctaves='3' seed='21' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.55 0 0 0 0 0.42 0 0 0 0 0.22 2.2 0 0 0 -0.9'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23m)' opacity='0.14'/%3E%3C/svg%3E"), radial-gradient(ellipse at 50% 45%, rgba(122, 90, 42, 0) 60%, rgba(122, 90, 42, .14) 100%); --paper-tex-size: 300px 300px, 100% 100%;
-}
-:root[data-paper="washi"]:not([data-theme="nacht"]) {
-  --paper: #F1F0EA; --grid: #E6E5DD; --line: #D6D4CA; --faint: #64615A; --nav-off: #64615A;
-}
+/* Papiere (Setup → Darstellung): tagsüber und nachts je eine Auswahl. Die
+   Tokens setzt rehappApplyPaper() (Kopf-Skript) direkt auf <html>, die Struktur
+   kommt als --paper-bg (Bilder unter papers/, kachelbar). */
+input::placeholder, textarea::placeholder { color: var(--faint); opacity: 1; }
 body::before {
   content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background-image: var(--paper-tex, none); background-size: var(--paper-tex-size, auto);
+  background: var(--paper-bg, none);
 }
 .h-theme-fade, .h-theme-fade * {
   transition: background-color var(--dur-m) var(--ease), color var(--dur-m) var(--ease),
@@ -10892,24 +10915,18 @@ function resolveNightTheme(mode, startHHMM, now, systemDark) {
   const m = now.getHours() * 60 + now.getMinutes();
   return start > end ? (m >= start || m < end) : (m >= start && m < end);
 }
-// Papiere: plan (Standard), loeschpapier, altpapier, washi. data-paper auf
-// <html>, die Tokens greifen nur ohne data-theme="nacht".
-const PAPERS = [
-  { id: 'plan', label: 'Plan', meta: 'Glatt, wie bisher' },
-  { id: 'loeschpapier', label: 'Löschpapier', meta: 'Zartrosa, leicht wolkig' },
-  { id: 'altpapier', label: 'Altes Papier', meta: 'Eierschale mit dunklerem Rand' },
-  { id: 'washi', label: 'Washi', meta: 'Hell und leicht kühl' },
-];
-function getPaper() { const v = storageGet('paper'); return PAPERS.some(p => p.id === v) ? v : 'plan'; }
-function applyPaper() {
-  const v = getPaper();
-  if (v === 'plan') document.documentElement.removeAttribute('data-paper');
-  else document.documentElement.setAttribute('data-paper', v);
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', cssToken('--paper'));
+// Papiere: Daten und Anwendung stehen im Kopf-Skript (REHAPP_PAPERS,
+// rehappApplyPaper), damit schon der erste Paint stimmt.
+function getPaperFor(night) {
+  const list = night ? REHAPP_PAPERS.night : REHAPP_PAPERS.day;
+  const v = storageGet(night ? 'paper_night' : 'paper');
+  return list.some(p => p.id === v) ? v : list[0].id;
 }
-function setPaper(id) {
-  storageSet('paper', id);
-  applyPaper();
+function getPaper() { return getPaperFor(false); }
+function applyPaper() { applyTheme(false); }
+function setPaper(id, night = false) {
+  storageSet(night ? 'paper_night' : 'paper', id);
+  applyTheme(false);
   renderThemeSettings();
 }
 
@@ -10924,8 +10941,7 @@ function applyTheme(animate = true) {
     applyTheme._t = setTimeout(() => root.classList.remove('h-theme-fade'), 300);
   }
   if (night) root.setAttribute('data-theme', 'nacht'); else root.removeAttribute('data-theme');
-  const paper = getPaper();
-  if (paper === 'plan') root.removeAttribute('data-paper'); else root.setAttribute('data-paper', paper);
+  rehappApplyPaper(night);
   document.querySelector('meta[name="theme-color"]').setAttribute('content', cssToken('--paper'));
   document.querySelector('meta[name="color-scheme"]').setAttribute('content', night ? 'dark' : 'light');
   if (changed && _goalSheetState) redrawGoalSheetCanvas();
@@ -10946,14 +10962,19 @@ function renderThemeSettings() {
       <label class="h-row-body" for="set-theme-start"><div class="h-row-title">Nacht ab</div><div class="h-row-meta">Vorbelegt mit 90 Min vor der Abendroutine</div></label>
       <input type="time" id="set-theme-start" value="${getThemeAutoStart()}" onchange="setThemeAutoStart(this.value)"
         style="min-height:44px;background:transparent;border:1px solid var(--line);padding:8px 10px;color:var(--ink);font-family:var(--ui);font-size:14px">
-    </div>` : '') + `
-    <div class="h-meta" style="margin:20px 0 2px">Papier${document.documentElement.getAttribute('data-theme') === 'nacht' ? ' · gilt tagsüber' : ''}</div>
-    <div class="h-list" role="radiogroup" aria-label="Papier">` + PAPERS.map(pp => `
-      <button type="button" class="h-row" role="radio" aria-checked="${pp.id === getPaper()}" onclick="setPaper('${pp.id}')"
+    </div>` : '') +
+    [false, true].map(night => {
+      const cur = getPaperFor(night);
+      const list = night ? REHAPP_PAPERS.night : REHAPP_PAPERS.day;
+      return `<div class="h-meta" style="margin:20px 0 2px">${night ? 'Papier nachts' : 'Papier tagsüber'}</div>
+    <div class="h-list" role="radiogroup" aria-label="${night ? 'Papier nachts' : 'Papier tagsüber'}">` + list.map(pp => `
+      <button type="button" class="h-row" role="radio" aria-checked="${pp.id === cur}" onclick="setPaper('${pp.id}', ${night})"
         style="width:100%;background:none;border:none;border-bottom:1px solid var(--line);text-align:left;color:inherit">
+        <span aria-hidden="true" style="width:36px;height:36px;border-radius:10px;flex-shrink:0;border:1px solid var(--line);background:${pp.t ? pp.t['--paper'] : pp.sw};${pp.bg ? `background-image:${pp.bg.replace(/center bottom \/ max\(100%, 1100px\) auto/, 'center bottom / 300% auto').replace(/"/g, "'")};` : ''}"></span>
         <div class="h-row-body"><div class="h-row-title">${pp.label}</div><div class="h-row-meta">${pp.meta}</div></div>
-        ${pp.id === getPaper() ? check : ''}
+        ${pp.id === cur ? check : ''}
       </button>`).join('') + `</div>`;
+    }).join('');
 }
 function setThemeMode(id) {
   storageSet('theme_mode', id);

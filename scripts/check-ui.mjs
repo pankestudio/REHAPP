@@ -53,6 +53,8 @@ const ALLOWED_HEX = new Set([
   '#f2e1de', '#e8d3cf', '#d8c2be', '#5c5552', '#5e5652',
   '#efe6d3', '#e4d9c2', '#d3c6ac', '#5b5548', '#5e574b',
   '#f1f0ea', '#e6e5dd', '#d6d4ca', '#64615a',
+  // Papiere ab 05.12. (REHAPP_PAPERS im Kopf-Skript, Tokens und Vorschau-Felder)
+  '#15150f', '#2f3d4a', '#374756', '#3c5c8e', '#3e5462', '#41619a', '#46586a', '#465d6c', '#4c585c', '#505c61', '#55554f', '#56707f', '#57524a', '#585852', '#5a5244', '#5b554c', '#5c5552', '#5c5650', '#5c6c7b', '#5c79a6', '#5e5648', '#5e5652', '#5f5953', '#6e8593', '#7d93b8', '#a9b4bf', '#b8c2cb', '#bfcad1', '#c9d3d9', '#c9d6da', '#cbd5e7', '#cfc5b4', '#cfcfc8', '#d5c6ac', '#d6deec', '#d8c2be', '#d8d0c6', '#dce5e7', '#ded6c8', '#dfdfda', '#e4d7c0', '#e7e0d8', '#e8d3cf', '#e8eff0', '#e9e2d6', '#eaeae7', '#efe3ce', '#f2e1de', '#f2ece5', '#f3f2ee', '#f5f4f0', '#f7f6f2',
 ]);
 
 const DEMO_TIME = '2026-11-03T11:18';
@@ -364,8 +366,14 @@ async function main() {
     await sweep(browser, '-nacht', consoleErrors, vp);
   }
   // Papiere tagsüber: alle drei bei 390, Löschpapier (geringster Kontrast) auch bei 1440.
-  for (const [paper, vp] of [['loeschpapier', { w: 390, h: 844 }], ['altpapier', { w: 390, h: 844 }], ['washi', { w: 390, h: 844 }], ['loeschpapier', { w: 1440, h: 900 }]]) {
-    await sweep(browser, '', consoleErrors, vp, paper);
+  // Papiere: tagsüber alle bei 390, nachts die farbigen (Suffix " (Nacht)"), Löschpapier auch bei 1440.
+  const PHONE = { w: 390, h: 844 };
+  for (const [paper, vp, night] of [
+    ['reispapier', PHONE], ['washi', PHONE], ['altpapier', PHONE], ['loeschpapier', PHONE], ['nebel', PHONE], ['tuschberge', PHONE],
+    ['loeschpapier', { w: 1440, h: 900 }],
+    ['denim', PHONE, true], ['rauchblau', PHONE, true], ['schiefer', PHONE, true], ['denim', { w: 1440, h: 900 }, true],
+  ]) {
+    await sweep(browser, night ? '-nacht' : '', consoleErrors, vp, paper, night);
   }
 
   if (consoleErrors.length) fail(`Konsolenfehler während des Durchlaufs: ${JSON.stringify(consoleErrors)}`);
@@ -391,7 +399,7 @@ async function main() {
 // Ein Durchlauf über alle Tabs + Sheets. suffix '-nacht' wiederholt alles
 // mit theme_mode=night (Tusche-Nacht, Runde 6a Punkt 5) — gleiche Regeln,
 // Screenshots landen als <zustand>-nacht.png daneben.
-async function sweep(browser, suffix, consoleErrors, vp, paper = null) {
+async function sweep(browser, suffix, consoleErrors, vp, paper = null, nightPaper = false) {
   const page = await browser.newPage({ viewport: { width: vp.w, height: vp.h } });
   page.on('pageerror', e => consoleErrors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
@@ -407,7 +415,7 @@ async function sweep(browser, suffix, consoleErrors, vp, paper = null) {
     } catch (err) {}
   }, suffix === '-nacht');
   const theme = suffix === '-nacht' ? 'night' : 'light';
-  await page.goto(`http://127.0.0.1:${PORT}/index.html?demo=${DEMO_TIME}&theme=${theme}${paper ? '&paper=' + paper : ''}`, { waitUntil: 'networkidle' });
+  await page.goto(`http://127.0.0.1:${PORT}/index.html?demo=${DEMO_TIME}&theme=${nightPaper ? 'night' : theme}${paper ? (nightPaper ? '&paper_night=' : '&paper=') + paper : ''}`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(900);
   const auditState = async (p, label) => { await p.waitForTimeout(700); return auditStateBase(p, label + suffix + (paper ? '-' + paper : '') + '@' + vp.w); };
 

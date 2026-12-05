@@ -38,9 +38,11 @@ Medizinisches Rehabilitationsprotokoll, kein Essstörungs-Kontext.
 
 ## Design – verbindlich
 - Referenzbilder liegen in `docs/design/`. Neuere Version gewinnt.
-- Papiere tagsüber über `data-paper` auf `<html>` (`loeschpapier` | `altpapier` | `washi`, Standard ohne Attribut = Plan).
-  Jedes Papier hat eigene Werte für `--paper`, `--grid`, `--line`, `--muted`, `--faint`, `--nav-off` und eine ruhige
-  Struktur (`--paper-tex`). Keine Fasern, keine Flecken. Nachts gilt immer Tusche.
+- Papiere (Setup → Darstellung): tagsüber `paper` (plan, reispapier, washi, altpapier, loeschpapier, nebel,
+  tuschberge), nachts `paper_night` (tusche, denim, rauchblau, schiefer). Daten in `REHAPP_PAPERS` im Kopf-Skript,
+  `rehappApplyPaper(night)` setzt die Tokens inline auf `<html>` und `--paper-bg` (Bilder in `papers/`, kachelbar,
+  erzeugt per Skript, keine Fremdbilder). `--muted`/`--faint` halten ≥ 4,5:1 gegen `--paper` und `--grid`.
+  Neue Papier-Hexwerte in `ALLOWED_HEX` von `check-ui.mjs` eintragen.
 - **Nur Tokens** aus `:root` in `index.html` (`--paper`, `--ink`, `--yellow`, `--muted`, `--faint`, `--line`, …),
   keine festen Farben in Komponenten. Nachtmodus über `[data-theme="nacht"]`, Text auf Gelb nutzt `--on-yellow`.
 - Gelb (`--yellow`) nur mit Bedeutung: Hauptaktion, Glanz, Überwindung, Atemkreis „jetzt“, „Weg zu Glanz“.

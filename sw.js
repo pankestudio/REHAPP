@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rehapp-2026-12-05-tablet';
+const CACHE_NAME = 'rehapp-2026-12-05-papiere';
 const ASSETS_REQUIRED = ['./', './index.html', './manifest.webmanifest'];
 const ASSETS_OPTIONAL = [
   './icons/icon-192.png',
