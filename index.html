@@ -9407,7 +9407,8 @@ function awardXP(actionKey, amount, label, options = {}) {
 // Migrationen eines neuen Geräts nie über echte Daten gewinnen.
 const SYNC_URL = '/.netlify/functions/sync';
 const SYNC_STORES = [CONTENT_STORE, GOAL_STORE, LOG_STORE, EARNED_STORE, CHECK_STORE];
-const SYNC_LS_EXCLUDE = /^(sync_|backup_|push_|draft:|panel_open_|collapsed|collapse_defaults|settings_fontsize|last_backup_notice_ts|last_export_ts|rehapp_|sw_)/;
+// theme_auto_default wird beim Start aus der Abendroutine berechnet, gehört also nicht in den Abgleich
+const SYNC_LS_EXCLUDE = /^(sync_|backup_|push_|draft:|panel_open_|collapsed|collapse_defaults|settings_fontsize|last_backup_notice_ts|last_export_ts|rehapp_|sw_|theme_auto_default$)/;
 const SYNC_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 var _syncTrack = false, _syncApplying = false, _syncMeta = null, _syncMetaTimer = null, _syncPushTimer = null;
 var _syncBusy = null, _syncPendingReload = false, _syncLastError = "";
@@ -9436,7 +9437,8 @@ function syncTouchDb(storeName, id) { if (_syncTrack && SYNC_STORES.includes(sto
 // Schlüssel-Reihenfolge-unabhängiger Vergleich
 function syncStable(v) {
   if (Array.isArray(v)) return '[' + v.map(syncStable).join(',') + ']';
-  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + syncStable(v[k])).join(',') + '}';
+  // Felder mit undefined fallen beim Verschlüsseln (JSON) weg, also auch hier
+  if (v && typeof v === 'object') return '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + syncStable(v[k])).join(',') + '}';
   return JSON.stringify(v === undefined ? null : v);
 }
 
@@ -9456,20 +9458,28 @@ async function syncSnapshot(db) {
   Object.keys(meta).forEach(k => { if (!(k in out) && meta[k] && !(k.startsWith('ls:') && SYNC_LS_EXCLUDE.test(k.slice(3)))) out[k] = [meta[k], null]; });
   return out;
 }
-// Reine Zusammenführung: neuer gewinnt, Gleichstand → Server
-function syncMerge(local, remote) {
+// Reine Zusammenführung: der neuere Zeitstempel gewinnt. Bei Gleichstand
+// bleibt der lokale Wert: Gleiche Zeit heißt gleiche letzte echte Änderung,
+// ein anderer Wert kommt dann nur aus Werten, die das Gerät beim Start selbst
+// berechnet (z. B. aus einer Uhrzeit). Würde hier der Server gewinnen, lädt
+// die App neu, berechnet wieder ihren Wert und lädt wieder neu (Endlosschleife,
+// 22.12.). Nur beim ersten Verbinden eines Geräts gewinnt bei Gleichstand der
+// Server, damit Startwerte des neuen Geräts keine echten Daten überschreiben.
+function syncMerge(local, remote, joining = false) {
   const merged = {};
   new Set([...Object.keys(local), ...Object.keys(remote)]).forEach(k => {
     const l = local[k], r = remote[k];
-    merged[k] = !l ? r : !r ? l : (l[0] > r[0] ? l : r);
+    merged[k] = !l ? r : !r ? l : l[0] > r[0] ? l : l[0] < r[0] ? r : (joining ? r : l);
   });
   return merged;
 }
-function syncDiffers(a, b) {
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const k of keys) {
-    const x = a[k], y = b[k];
-    if (!x || !y || x[0] !== y[0] || syncStable(x[1]) !== syncStable(y[1])) return true;
+// Muss der Server-Stand ersetzt werden? Nur wenn lokal etwas Neueres oder
+// etwas, das der Server nicht kennt, dabei ist (Gleichstand zählt nicht).
+function syncDiffers(merged, remote) {
+  for (const k of Object.keys(merged)) {
+    const m = merged[k], r = remote[k];
+    if (!r) { if (m[1] !== null || m[0]) return true; continue; }
+    if (m[0] > r[0]) return true;
   }
   return false;
 }
@@ -9553,11 +9563,11 @@ async function syncPush(state, expected) {
   return (await res.json()).version;
 }
 // Ein Abgleich: holen, zusammenführen, lokal schreiben, hochladen.
-async function syncRound(db, signal) {
+async function syncRound(db, signal, { joining = false } = {}) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const remote = await syncFetchRemote(signal);
     const local = await syncSnapshot(db);
-    const merged = syncMerge(local, remote.state);
+    const merged = syncMerge(local, remote.state, joining);
     const changed = await syncApply(db, local, merged);
     if (!syncDiffers(merged, remote.state)) { storageSet('sync_last', String(Date.now())); return changed; }
     const v = await syncPush(merged, remote.version);
@@ -9590,6 +9600,11 @@ function syncUiBusy() {
 }
 function syncReloadWhenIdle() {
   if (_syncPendingReload) return;
+  // Sicherung gegen Schleifen: höchstens ein Neuladen pro Minute durch den Abgleich
+  let last = 0;
+  try { last = parseInt(sessionStorage.getItem('sync_reload_ts') || '0', 10); } catch (err) {}
+  if (Date.now() - last < 60000) return;
+  try { sessionStorage.setItem('sync_reload_ts', String(Date.now())); } catch (err) {}
   _syncPendingReload = true;
   const tryReload = () => { if (!syncUiBusy()) { location.reload(); return; } setTimeout(tryReload, 3000); };
   tryReload();
@@ -9695,7 +9710,7 @@ async function joinSync() {
     if (res.status === 404) throw new Error('Kein Abgleich mit diesem Code gefunden');
     if (res.status === 403) throw new Error('Code und Passwort passen nicht zusammen');
     if (!res.ok) throw new Error('Server antwortet nicht');
-    await syncRound(_contentDB);
+    await syncRound(_contentDB, undefined, { joining: true });
     toast('Gerät verbunden');
     location.reload();
   } catch (err) {

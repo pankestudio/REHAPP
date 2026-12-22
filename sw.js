@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rehapp-2026-12-05-papiere';
+const CACHE_NAME = 'rehapp-2026-12-22-abgleich-schleife';
 const ASSETS_REQUIRED = ['./', './index.html', './manifest.webmanifest'];
 const ASSETS_OPTIONAL = [
   './icons/icon-192.png',
