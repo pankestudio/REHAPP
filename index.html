@@ -1088,6 +1088,11 @@ button[aria-pressed]:active { transform: scale(.96); }
       <div class="h-meta" style="margin-bottom:6px">Verzicht heute gehalten</div>
       <div class="h-list" id="checkin-held-list" style="margin-bottom:24px"></div>
 
+      <div class="h-meta" style="margin-bottom:10px">Gegessen: frisch und ausgewogen</div>
+      <div class="h-chip-row" id="checkin-food" style="margin-bottom:8px"></div>
+      <div class="h-meta" id="checkin-food-week" style="margin-bottom:24px"></div>
+      <div id="checkin-talk"></div>
+
       <div class="h-meta" style="margin-bottom:6px">Up des Tages</div>
       <div class="h-meta" style="color:var(--faint);font-size:12px;margin-bottom:6px">Was war heute gut?</div>
       <textarea id="checkin-up-text" rows="3" style="width:100%;background:transparent;border:1px solid var(--line);padding:10px;color:var(--ink);font-family:var(--ui);font-size:15px;box-sizing:border-box;resize:vertical;margin-bottom:24px"></textarea>
@@ -5398,6 +5403,8 @@ function openAbendCheckin() {
   renderAlcoholWeek();
   document.getElementById('checkin-up-text').value = storageGet('gratitude_' + todayKey) || '';
   renderCheckinHeldList();
+  renderCheckinFood();
+  if (typeof renderCheckinTalk === 'function') renderCheckinTalk();
   _checkinTriggerEl = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
   const overlay = document.getElementById('abend-checkin-overlay');
   overlay.classList.add('open');
@@ -5493,6 +5500,43 @@ function isCheckinGoalHeld(g, todayKey) {
   if (g.kind !== 'counter') return !isLogged(g.id, todayKey);
   return isCounterHeldToday(g);
 }
+// Paket B (Dossier Modul 2, Ernährungs-Checkliste mediterran): fünf
+// Antippfelder ohne XP-Druck, gespeichert pro Tag unter food_JJJJ-MM-TT.
+// „Keine Zuckergetränke“ ersetzt den archivierten Zähler „Kein Zucker“.
+const FOOD_CHECKS = [
+  { k: 'gemuese', label: 'Gemüse oder Obst zu 2 Mahlzeiten', short: 'Gemüse' },
+  { k: 'vollkorn', label: 'Hülsenfrüchte oder Vollkorn', short: 'Hülsenfrüchte/Vollkorn' },
+  { k: 'nuesse', label: 'Eine Handvoll Nüsse', short: 'Nüsse' },
+  { k: 'oel', label: 'Olivenöl statt Butter', short: 'Olivenöl' },
+  { k: 'ohne_zucker', label: 'Keine Zuckergetränke', short: 'ohne Zuckergetränke' },
+];
+function getFoodDay(dateKey = getLocalDateKey()) {
+  try { const a = JSON.parse(storageGet('food_' + dateKey) || '[]'); return Array.isArray(a) ? a : []; } catch (err) { return []; }
+}
+function toggleFoodCheck(k) {
+  const day = getFoodDay();
+  const i = day.indexOf(k);
+  if (i >= 0) day.splice(i, 1); else day.push(k);
+  if (day.length) storageSet('food_' + getLocalDateKey(), JSON.stringify(day)); else storageRemove('food_' + getLocalDateKey());
+  renderCheckinFood();
+}
+function renderCheckinFood() {
+  const el = document.getElementById('checkin-food');
+  if (!el) return;
+  const day = getFoodDay();
+  el.innerHTML = FOOD_CHECKS.map(f => {
+    const on = day.includes(f.k);
+    return `<button type="button" class="h-pill${on ? '' : ' h-pill--outline'}" aria-pressed="${on}" style="min-height:44px;padding:0 16px;font-size:15px" onclick="toggleFoodCheck('${f.k}')">${escapeHtml(f.label)}</button>`;
+  }).join('');
+  // Woche ab Montag bis heute
+  const d = new Date(); d.setHours(12, 0, 0, 0);
+  const n = ((d.getDay() + 6) % 7) + 1;
+  const counts = Object.fromEntries(FOOD_CHECKS.map(f => [f.k, 0]));
+  for (let i = 0; i < n; i++) { const x = new Date(d); x.setDate(d.getDate() - i); getFoodDay(getLocalDateKey(x)).forEach(k => { if (k in counts) counts[k]++; }); }
+  const wk = document.getElementById('checkin-food-week');
+  if (wk) wk.textContent = `Diese Woche (${n} ${n === 1 ? 'Tag' : 'Tage'}): ` + FOOD_CHECKS.map(f => `${f.short} ${counts[f.k]}`).join(' · ');
+}
+
 function renderCheckinHeldList() {
   const el = document.getElementById('checkin-held-list');
   if (!el) return;
