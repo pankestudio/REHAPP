@@ -3366,6 +3366,7 @@ const GOAL_TIER_RANK = { gesperrt: 0, skizze: 1, tusche: 2, glanz: 3 };
 const GOAL_TIER_THRESHOLDS = {
   taeglich:    { tusche: 7, glanz: 30 },
   drei:        { tusche: 4, glanz: 12 },
+  zwei:        { tusche: 4, glanz: 12 },
   woche:       { tusche: 4, glanz: 12 },
   monatlich:   { tusche: 3, glanz: 12 },
   gelegenheit: { tusche: 10, glanz: 50 },
@@ -3478,9 +3479,15 @@ function computeDailyStreak(goalId, today = new Date()) {
   return streak;
 }
 
-// Serie in Wochen (rhythm 'drei' = Soll 3 Logs/Woche, 'woche' = Soll 1 Log/Woche).
+// Serie in Wochen (rhythm 'drei' = Soll 3 Logs/Woche, 'zwei' = 2, 'woche' = 1).
+function weekNeed(rhythm) { return rhythm === 'drei' ? 3 : rhythm === 'zwei' ? 2 : 1; }
+function weekLogCount(goalId, today = new Date()) {
+  const m = new Date(today); m.setHours(0, 0, 0, 0); m.setDate(m.getDate() - ((m.getDay() + 6) % 7));
+  const start = getLocalDateKey(m); const e = new Date(m); e.setDate(e.getDate() + 6); const end = getLocalDateKey(e);
+  return getLogsForGoal(goalId).filter(l => l.date >= start && l.date <= end).length;
+}
 function computeWeekStreak(goalId, rhythm, today = new Date()) {
-  const need = rhythm === 'drei' ? 3 : 1;
+  const need = weekNeed(rhythm);
   const countInWeek = monday => {
     const start = getLocalDateKey(monday);
     const end = new Date(monday); end.setDate(end.getDate() + 6);
@@ -3567,7 +3574,7 @@ function computeTier(goal, today = new Date()) {
     if (streak >= GOAL_TIER_THRESHOLDS.taeglich.tusche) return 'tusche';
     return 'skizze';
   }
-  if (goal.rhythm === 'drei' || goal.rhythm === 'woche') {
+  if (goal.rhythm === 'drei' || goal.rhythm === 'zwei' || goal.rhythm === 'woche') {
     const streak = computeWeekStreak(goal.id, goal.rhythm, today);
     const th = GOAL_TIER_THRESHOLDS[goal.rhythm];
     if (streak >= th.glanz) return 'glanz';
@@ -3741,6 +3748,19 @@ const ANLEITUNG_BY_NAME = {
   'Vagus': 'Summen, gurgeln, lange ausatmen: drei kleine Tricks für den Ruhenerv. Tief und brummig summen, als hättest du gute Laune. Irgendwann stimmt das sogar.',
   'Vagus-Stimulation': 'Summen, gurgeln, lange ausatmen: drei kleine Tricks für den Ruhenerv. Tief und brummig summen, als hättest du gute Laune. Irgendwann stimmt das sogar.',
   'Box Breathing': '4 ein, 4 halten, 4 aus, 4 halten. Ein Quadrat aus Luft, der Kreis zeigt dir, wo du gerade bist.',
+  'Balance & Mobilität': 'Je Seite 30 Sekunden auf einem Bein stehen, wer mag mit geschlossenen Augen. Dann Hüfte kreisen, Oberkörper im Sitzen nach links und rechts drehen, einmal vom Boden aufstehen, möglichst ohne Hände. Wackeln ist Training.',
+  'Aufwärmen': 'Auf der Stelle gehen, Arme kreisen, ein paar lockere Kniebeugen. Zwei Minuten, bis es warm wird. Kaltstart ist was für Autos.',
+  'Kniebeugen': 'Füße hüftbreit, Po nach hinten wie auf einen Stuhl, Knie folgen den Zehen. 2–3 Sätze à 8–12, kurze Pause dazwischen. Die letzten zwei Wiederholungen dürfen schwer sein, nicht unsauber.',
+  'Liegestütze': 'Hände unter den Schultern, Körper ein Brett. 2–3 Sätze, so viele sauber gehen. Zu schwer? Hände auf Tisch oder Sofakante. Ehrlich ist besser als tief.',
+  'Rudern': 'Mit Band an der Türklinke oder unter einem stabilen Tisch liegend zur Kante ziehen. Schulterblätter zusammen, 2–3 Sätze à 10–12. Gegenspieler zu den vielen Stunden am Bildschirm.',
+  'Hüftbrücke': 'Auf den Rücken, Füße aufgestellt, Becken heben, bis Knie, Hüfte und Schulter eine Linie bilden. Oben kurz halten, Po fest. 2–3 Sätze à 12. Der Rücken sagt danke.',
+  'Ausfallschritte': 'Großer Schritt nach vorn, hinteres Knie Richtung Boden, zurück. Seiten wechseln, 2 Sätze à 8 pro Bein. Am Stuhl festhalten ist erlaubt. Zieht es im Fuß, Schritt kleiner machen oder weglassen.',
+  'Unterarmstütz': 'Auf Unterarme und Zehen, Körper gerade, Bauch fest, ruhig weiteratmen. 3× 20–40 Sekunden. Zittern heißt, es wirkt.',
+  'Katze-Kuh': 'Im Vierfüßlerstand den Rücken langsam rund machen, dann ins Hohlkreuz sinken lassen. Mit dem Atem, 10 ruhige Runden. Die Wirbelsäule wird geölt.',
+  'Vogel-Hund': 'Im Vierfüßlerstand rechten Arm und linkes Bein lang ausstrecken, kurz halten, zurück, Seite wechseln. 2 Sätze à 8 pro Seite. Becken bleibt ruhig, wie ein Tablett mit Kaffee.',
+  'Seitstütz': 'Auf einen Unterarm, Füße übereinander oder Knie am Boden, Hüfte heben. 2× 20–30 Sekunden pro Seite. Die seitlichen Bauchmuskeln halten deinen Rücken zusammen.',
+  'Schulterblätter': 'Arme gestreckt nach vorn, Band zwischen den Händen auseinanderziehen, Schulterblätter zusammen. 2 Sätze à 12. Gegen den Bildschirm-Nacken.',
+  'Hüftbeuger dehnen': 'Ein Knie auf den Boden, das andere Bein vorn aufgestellt, Becken sanft nach vorn schieben. 30 Sekunden pro Seite, ruhig atmen. Für alle, die viel sitzen, also alle.',
   'Meditation': 'Hinsetzen, Augen zu, dem Atem zuschauen. Gedanken dürfen kommen. Lass sie vorbeiziehen wie Busse, in die du nicht einsteigen musst.',
 };
 // Reihenfolge: eigenes details.anleitung-Feld (Übungs-Editor) zuerst, sonst
@@ -4197,7 +4217,7 @@ function computeHeuteHeaderInfos() {
 
   let bestGoal = null, bestStreak = 0, bestUnit = 'Tage';
   getGoals({ archived: false, paused: false }).filter(g => g.kind !== 'counter' && g.kind !== 'checkin').forEach(g => {
-    if (g.rhythm !== 'taeglich' && g.rhythm !== 'drei' && g.rhythm !== 'woche' && g.rhythm !== 'monatlich') return;
+    if (g.rhythm !== 'taeglich' && g.rhythm !== 'drei' && g.rhythm !== 'zwei' && g.rhythm !== 'woche' && g.rhythm !== 'monatlich') return;
     const sc = computeStreakOrCount(g);
     if (sc && sc.value > bestStreak) { bestStreak = sc.value; bestGoal = g; bestUnit = sc.unitPlural; }
   });
@@ -4348,7 +4368,9 @@ function renderGoalRow(g, done, todayKey) {
             <span class="h-text" ${done ? 'style="color:var(--faint)"' : ''}>${escapeHtml(g.title)}</span>
             ${done ? `<svg class="h-strike-shaft" style="position:absolute;left:-3%;top:38%;width:106%;overflow:visible" viewBox="0 0 300 12" preserveAspectRatio="none" aria-hidden="true"><path class="h-pen h-pen-draw" d="M2 7C60 5 120 8 180 6S270 5 298 6M290 1L298 6L290 11" stroke-width="3"/></svg>` : ''}
           </div>
-          <div class="h-meta h-goal-meta" data-time="${escapeHtml(g.time || '')}">${escapeHtml(g.time || '')}</div>
+          ${(() => { const wk = g.rhythm === 'zwei' || g.rhythm === 'drei' ? `${weekLogCount(g.id)} von ${weekNeed(g.rhythm)} diese Woche` : '';
+            const t = [g.time || '', wk].filter(Boolean).join(' · ');
+            return `<div class="h-meta h-goal-meta" data-time="${escapeHtml(t)}">${escapeHtml(t)}</div>`; })()}
         </div>
         <span class="h-row-chevron">›</span>
       </div>
@@ -4742,7 +4764,7 @@ function renderBar(pct, sizeClass = '', glanz = false) {
 function computeStreakOrCount(goal) {
   switch (goal.rhythm) {
     case 'taeglich': return { value: computeDailyStreak(goal.id), unitSingular: 'Tag', unitPlural: 'Tage' };
-    case 'drei': case 'woche': return { value: computeWeekStreak(goal.id, goal.rhythm), unitSingular: 'Woche', unitPlural: 'Wochen' };
+    case 'drei': case 'zwei': case 'woche': return { value: computeWeekStreak(goal.id, goal.rhythm), unitSingular: 'Woche', unitPlural: 'Wochen' };
     case 'monatlich': return { value: computeMonthStreak(goal.id), unitSingular: 'Monat', unitPlural: 'Monate' };
     case 'gelegenheit': return { value: computeGelegenheitCount(goal.id), unitSingular: 'Mal', unitPlural: 'Mal' };
     case 'checkin': return { value: computeCheckinStreak(goal), unitSingular: 'Tag', unitPlural: 'Tage' };
@@ -4783,6 +4805,7 @@ function addWaterLiters(delta) {
 const TALLY_MODULES = [
   { key: 'liegestuetze', title: 'Liegestütze', step: 10, target: 50, min: 10, max: 300, xp: 15 },
   { key: 'schritte', title: 'Schritte', step: 1000, target: 7000, min: 1000, max: 30000, xp: 15 },
+  { key: 'puste', title: 'Außer Atem', step: 1, target: 3, min: 1, max: 10, xp: 15, hint: '1–2 Min Treppe oder bergauf' },
 ];
 function getTallyDef(key) { return TALLY_MODULES.find(t => t.key === key); }
 function getTallyTarget(key) {
@@ -5097,7 +5120,7 @@ function renderHeuteModuleList() {
       return `
     <div class="h-row" style="display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:14px 0;border-bottom:1px solid var(--line);cursor:default">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-        <div><div class="h-text" style="font-size:17px">${t.title}</div><div class="h-meta" style="font-size:13.5px">${fmtCount(cur)} / ${fmtCount(tgt)}${cur >= tgt ? ' · geschafft' : ''}</div></div>
+        <div><div class="h-text" style="font-size:17px">${t.title}</div><div class="h-meta" style="font-size:13.5px">${fmtCount(cur)} / ${fmtCount(tgt)}${cur >= tgt ? ' · geschafft' : t.hint ? ' · ' + t.hint : ''}</div></div>
         <button type="button" class="h-pill h-pill--outline" style="min-height:40px;padding:0 16px;font-size:15px;flex-shrink:0" onclick="logTally('${t.key}')" aria-label="${t.title}: plus ${fmtCount(t.step)}">+ ${fmtCount(t.step)}</button>
       </div>
       ${renderBar(Math.min(100, cur / tgt * 100), 'h-bar--row')}
@@ -7394,6 +7417,7 @@ const GOAL_CATEGORIES = [
 const GOAL_RHYTHMS = [
   { id: 'taeglich',    label: 'Täglich' },
   { id: 'drei',        label: '3× Woche' },
+  { id: 'zwei',        label: '2× Woche' },
   { id: 'woche',       label: 'Wöchentlich' },
   { id: 'monatlich',   label: 'Monatlich' },
   { id: 'einmal',      label: 'Einmalig' },
@@ -7973,6 +7997,7 @@ function getHeuteModules() {
     drei: storageGet('heute_drei') !== '0',
     liegestuetze: storageGet('heute_liegestuetze') !== '0',
     schritte: storageGet('heute_schritte') !== '0',
+    puste: storageGet('heute_puste') !== '0',
     schlaf: storageGet('heute_schlaf') !== '0',
     rauchfrei: storageGet('heute_rauchfrei') !== '0' && !!getRauchfrei() && !getRauchfrei().paused,
   };
@@ -8042,7 +8067,7 @@ function renderMeinTagSettings() {
       <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Wasser</div></div>${sw('heute_wasser', mods.wasser, 'Wasser in Heute zeigen')}</div>
       <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Schlaf-Fahrplan</div><div class="h-row-meta">Koffein-Stopp, Licht dimmen, Atmen – rückwärts ab ${getTagRhythmus().schlaf}</div></div>${sw('heute_schlaf', mods.schlaf, 'Schlaf-Fahrplan in Heute zeigen')}</div>
       ${getRauchfrei() ? `<div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Rauchfrei</div><div class="h-row-meta">Rauchstopp-Tag, Verlangen überstehen, Auslöser</div></div>${sw('heute_rauchfrei', storageGet('heute_rauchfrei') !== '0', 'Rauchfrei in Heute zeigen')}</div>` : ''}
-      ${TALLY_MODULES.map(t => `<div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">${t.title}</div><div class="h-row-meta">${fmtCount(getTallyTarget(t.key))} am Tag, in ${fmtCount(t.step)}er-Schritten</div></div>${sw('heute_' + t.key, mods[t.key], t.title + ' in Heute zeigen')}</div>`).join('')}
+      ${TALLY_MODULES.map(t => `<div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">${t.title}</div><div class="h-row-meta">${fmtCount(getTallyTarget(t.key))} am Tag, ${t.hint ? t.hint : `in ${fmtCount(t.step)}er-Schritten`}</div></div>${sw('heute_' + t.key, mods[t.key], t.title + ' in Heute zeigen')}</div>`).join('')}
       <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Supplemente</div><div class="h-row-meta">Während des 100-h-Fastens ausgeblendet</div></div>${sw('heute_supp', storageGet('heute_supp') !== '0', 'Supplemente in Heute zeigen')}</div>
       <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Drei für heute</div><div class="h-row-meta">Drei eigene Aufgaben pro Tag, je +10 XP</div></div>${sw('heute_drei', mods.drei, 'Drei für heute zeigen')}</div>
       ${isFastingActive() ? '' : `<div class="h-row" onclick="openFastenSheet()"><div class="h-row-body"><div class="h-row-title">Fasten starten</div><div class="h-row-meta">16:8 oder 100 h</div></div><div class="h-row-chevron">›</div></div>`}
@@ -8117,6 +8142,39 @@ async function migrateLongevityCleanupV1() {
     if (it.active !== on) await saveItem({ ...it, active: on });
   }
   storageSet('longevity_cleanup_v1', '1');
+}
+
+// Paket A, Minimalprogramm Bewegung (Dossier Modul 3, Session 9b):
+// Balance & Mobilität statt Kräftigung in der Mittagsroutine, dazu zwei
+// Routinen mit 2× pro Woche (Kraft, Rücken). Zähler „Außer Atem“ siehe TALLY_MODULES.
+const LONGEVITY_ROUTINES_A = [
+  { id: 'goal-kraft', title: 'Kraft', icon: 'hantel', xp: 25, steps: [
+    { title: 'Aufwärmen', sec: 120, mini: true }, { title: 'Kniebeugen', sec: 180, mini: true },
+    { title: 'Liegestütze', sec: 180, mini: true }, { title: 'Rudern', sec: 180, mini: false },
+    { title: 'Hüftbrücke', sec: 180, mini: false }, { title: 'Ausfallschritte', sec: 180, mini: false },
+    { title: 'Unterarmstütz', sec: 120, mini: true } ] },
+  { id: 'goal-ruecken', title: 'Rücken', icon: 'yoga', xp: 20, steps: [
+    { title: 'Katze-Kuh', sec: 90, mini: true }, { title: 'Vogel-Hund', sec: 180, mini: true },
+    { title: 'Hüftbrücke', sec: 120, mini: true }, { title: 'Seitstütz', sec: 120, mini: false },
+    { title: 'Schulterblätter', sec: 120, mini: false }, { title: 'Hüftbeuger dehnen', sec: 90, mini: false } ] },
+];
+async function migrateLongevityPaketAV1() {
+  if (storageGet('longevity_paket_a_v1') === '1') return;
+  writeLongevityBackup();
+  const m = getGoal('goal-mittagsroutine');
+  if (m && !(m.steps || []).some(st => st.title === 'Balance & Mobilität')) {
+    const steps = (m.steps || []).slice();
+    const i = steps.findIndex(st => st.title === 'Kräftigung');
+    const bal = { title: 'Balance & Mobilität', sec: 600, mini: true };
+    if (i >= 0) steps.splice(i, 1, bal); else steps.push(bal);
+    await saveGoal({ ...m, steps });
+  }
+  for (const r of LONGEVITY_ROUTINES_A) {
+    if (getGoal(r.id)) continue;
+    await saveGoal({ id: r.id, title: r.title, category: 'koerper', icon: r.icon, drawing: null, rhythm: 'zwei', time: null,
+      xp: r.xp, notify: false, archived: false, paused: false, kind: 'routine', steps: r.steps, pauseSec: 15, createdAt: Date.now() });
+  }
+  storageSet('longevity_paket_a_v1', '1');
 }
 
 async function migrateSupplementSetV1() {
@@ -10345,6 +10403,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await seedAtmungExercisesV2();
   await seedLegacyProtocolsV3();
   await migrateLongevityCleanupV1();
+  await migrateLongevityPaketAV1();
   updateVorsorgeBadge();
   storageSet('theme_auto_default', computeThemeAutoDefault());
   applyTheme(false);
