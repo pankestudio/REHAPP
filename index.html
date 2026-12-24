@@ -2,6 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
+<meta name="copyright" content="© pankestudio 2027">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -821,6 +822,7 @@ button[aria-pressed]:active { transform: scale(.96); }
   <div class="h-sidenav-foot">
     <div id="h-sidenav-date"></div>
     <div id="h-sidenav-eatwindow"></div>
+    <div style="margin-top:8px">© pankestudio 2027</div>
   </div>
 </nav>
 <div class="app">
@@ -1810,7 +1812,7 @@ button[aria-pressed]:active { transform: scale(.96); }
     </div>
   </div></div></div>
 
-  <div class="h-meta" style="text-align:center;margin:28px 0">REHAPP · Build <span id="set-build-date"></span></div>
+  <div class="h-meta" style="text-align:center;margin:28px 0">REHAPP · Build <span id="set-build-date"></span><br>© pankestudio 2027</div>
 </div>
 
 <!-- ROUTINE-SHEET: Uhrzeit, Schritte, Mini-Version -->
@@ -8099,7 +8101,7 @@ function buildSettings() {
   if (buildDateEl) buildDateEl.textContent = BUILD_DATE;
 }
 
-const BUILD_DATE = '2026-11-06';
+const BUILD_DATE = '2026-12-24';
 
 function getCountdownPreroll() { return storageGet('player_countdown_preroll') === '1'; }
 function toggleCountdownPreroll() {
@@ -10001,11 +10003,16 @@ function registerServiceWorker() {
 // Statt automatisch neu zu laden (würde Formulareingaben/offene Sheets
 // verwerfen), zeigt die App unten eine Pille und lädt nur auf Tipp neu.
 function watchForSWUpdate(reg, markUserRequested) {
-  // Wurde gerade erst wegen einer neuen Version neu geladen und wartet der
-  // Worker trotzdem noch, die Pille nicht sofort wieder zeigen (sonst Schleife).
+  // Wurde gerade erst auf Wunsch neu geladen und wartet der neue Worker
+  // trotzdem noch (Firefox, langsames Telefon: der Worker war beim Neuladen
+  // noch nicht aktiv), dann ohne Pille fertig aktivieren. Die Person hat
+  // ja schon getippt (24.12.: in Firefox musste man mehrmals tippen).
   let recent = false;
-  try { recent = Date.now() - parseInt(sessionStorage.getItem('sw_reload_at') || '0', 10) < 15000; } catch (err) {}
-  if (reg.waiting && !recent) showSWUpdateBanner(reg.waiting, markUserRequested, reg);
+  try { recent = Date.now() - parseInt(sessionStorage.getItem('sw_reload_at') || '0', 10) < 60000; } catch (err) {}
+  if (reg.waiting) {
+    if (recent) applySWUpdate(reg.waiting, markUserRequested, reg, true);
+    else showSWUpdateBanner(reg.waiting, markUserRequested, reg);
+  }
   reg.addEventListener('updatefound', () => {
     const nw = reg.installing;
     if (!nw) return;
@@ -10015,6 +10022,27 @@ function watchForSWUpdate(reg, markUserRequested) {
       }
     });
   });
+}
+// Schickt SKIP_WAITING und lädt erst neu, wenn der neue Worker wirklich
+// aktiv ist (controllerchange oder statechange 'activated'), spätestens
+// nach 6 s. Vorher lief nach 1,5 s ein fester Reload, oft zu früh.
+let _swApplying = false;
+function applySWUpdate(worker, markUserRequested, reg, silent) {
+  if (_swApplying) return;
+  _swApplying = true;
+  const target = (reg && reg.waiting) || worker;
+  markUserRequested();
+  let done = false;
+  const reload = () => {
+    if (done) return; done = true;
+    try { sessionStorage.setItem('sw_reload_at', String(Date.now())); } catch (err) {}
+    window.location.reload();
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
+  try { target.addEventListener('statechange', () => { if (target.state === 'activated' || target.state === 'redundant') reload(); }); } catch (err) {}
+  try { target.postMessage({ type: 'SKIP_WAITING' }); } catch (err) {}
+  // Nach einem stillen zweiten Versuch nicht endlos weiterladen
+  setTimeout(() => { if (!silent) reload(); else _swApplying = false; }, 6000);
 }
 function showSWUpdateBanner(worker, markUserRequested, reg) {
   if (document.getElementById('sw-update-pill')) return;
@@ -10027,14 +10055,7 @@ function showSWUpdateBanner(worker, markUserRequested, reg) {
     if (el.disabled) return;
     el.disabled = true;
     el.textContent = 'Neue Version wird geladen …';
-    markUserRequested();
-    try { ((reg && reg.waiting) || worker).postMessage({ type: 'SKIP_WAITING' }); } catch (err) {}
-    // controllerchange bleibt manchmal aus (iOS-Web-App, alter Worker schon
-    // ersetzt). Dann trotzdem neu laden, damit die Pille verschwindet.
-    setTimeout(() => {
-      try { sessionStorage.setItem('sw_reload_at', String(Date.now())); } catch (err) {}
-      window.location.reload();
-    }, 1500);
+    applySWUpdate(worker, markUserRequested, reg, false);
   };
   document.body.appendChild(el);
 }
