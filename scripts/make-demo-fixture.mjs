@@ -42,7 +42,7 @@ const fixture = await p.evaluate(async()=>{
   await saveCheckRecord({ id:'check-profile', kind:'profile', birthYear:1981, sex:'m', smokerProfile:false, familyCRC:false, tbeArea:false, flags:{} });
   const vlog = (checkId, date, extra={}) => saveCheckRecord({ id:'demo-log-'+checkId, kind:'log', checkId, date, ...extra });
   await vlog('checkup35','2024-02-12'); await vlog('lpa_once','2023-06-20'); await vlog('skin','2025-03-12');
-  await vlog('td','2017-05-10'); await vlog('dental','2026-05-20'); await vlog('eyes','2024-09-03');
+  await vlog('td','2017-05-10'); await vlog('dental','2026-05-20'); await vlog('eyes','2024-09-03'); await vlog('skin_selfcheck','2026-10-20');
   await vlog('bp_week','2025-10-10',{ value:128, value2:82, note:'28 Messungen' });
   // Laufende Messwoche: Tag 1 = 28.10., Tag 7 = heute, heute nur morgens gemessen.
   const readings={};

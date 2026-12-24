@@ -1999,6 +1999,9 @@ const CHECKS = [
   { id: 'skin', title: 'Hautkrebs-Screening', intervalMonths: 24, minAge: 35, sex: null,
     info: 'Die Haut wird am ganzen Körper angesehen, auch Kopfhaut und Fußsohlen. Ab 35 alle zwei Jahre.',
     cost: 'Kassenleistung (GKV), Stand 2026. Der G-BA prüft das Screening bis 2027.' },
+  { id: 'skin_selfcheck', title: 'Haut selbst ansehen', intervalMonths: 1, soonDays: 3, minAge: 18, sex: null,
+    info: 'Einmal im Monat die Haut von Kopf bis Fuß ansehen, Rücken und Kopfhaut mit Spiegel. Auffällige Stellen fotografieren, dann fallen Veränderungen auf. Wächst, blutet oder verändert sich eine Stelle, oder heilt eine Wunde nach vier Wochen nicht ab: zum Hautarzt.',
+    cost: 'Kostenlos.' },
   { id: 'psa_decision', title: 'PSA: Entscheidung', intervalMonths: null, minAge: 45, sex: 'm',
     condition: (p, logs) => !vsPsaChosen(logs),
     nextDue: last => last && last.note === 'verzicht' ? { due: vsAddMonths(last.date, 24), hideUntilDue: true } : { due: null },
@@ -2091,7 +2094,7 @@ function dueStatus(check, logs, profile, today) {
   }
   if (!due) return { status: 'faellig', due: null, last, hint };
   const days = vsDaysBetween(today, due);
-  const status = days <= 0 ? 'faellig' : days <= VS_SOON_DAYS ? 'bald' : 'aktuell';
+  const status = days <= 0 ? 'faellig' : days <= (check.soonDays || VS_SOON_DAYS) ? 'bald' : 'aktuell';
   return { status, due, last, hint };
 }
 
@@ -3753,6 +3756,9 @@ const ANLEITUNG_BY_NAME = {
   'Vagus': 'Summen, gurgeln, lange ausatmen: drei kleine Tricks für den Ruhenerv. Tief und brummig summen, als hättest du gute Laune. Irgendwann stimmt das sogar.',
   'Vagus-Stimulation': 'Summen, gurgeln, lange ausatmen: drei kleine Tricks für den Ruhenerv. Tief und brummig summen, als hättest du gute Laune. Irgendwann stimmt das sogar.',
   'Box Breathing': '4 ein, 4 halten, 4 aus, 4 halten. Ein Quadrat aus Luft, der Kreis zeigt dir, wo du gerade bist.',
+  'Zähne putzen': 'Zwei Minuten mit Fluorid-Zahnpasta, kleine Kreise, auch ganz hinten. Danach ausspucken, nicht nachspülen, dann wirkt das Fluorid länger.',
+  'Zähne & Zwischenräume': 'Erst mit Interdentalbürstchen einmal zwischen alle Zähne, dann zwei Minuten putzen, ausspucken, nicht nachspülen. Blutet das Zahnfleisch anfangs? Dranbleiben, meist wird es nach ein bis zwei Wochen besser. Blutet es länger, zum Zahnarzt.',
+  'Sonnenschutz': 'Draußen zuerst Schatten, Kleidung, Mütze oder Hut. Für Gesicht, Ohren und Hände Sonnencreme, bei langem Draußensein alle zwei Stunden nachlegen. Im Sommer täglich, im Winter vor allem bei Schnee und in den Bergen.',
   'Balance & Mobilität': 'Je Seite 30 Sekunden auf einem Bein stehen, wer mag mit geschlossenen Augen. Dann Hüfte kreisen, Oberkörper im Sitzen nach links und rechts drehen, einmal vom Boden aufstehen, möglichst ohne Hände. Wackeln ist Training.',
   'Aufwärmen': 'Auf der Stelle gehen, Arme kreisen, ein paar lockere Kniebeugen. Zwei Minuten, bis es warm wird. Kaltstart ist was für Autos.',
   'Kniebeugen': 'Füße hüftbreit, Po nach hinten wie auf einen Stuhl, Knie folgen den Zehen. 2–3 Sätze à 8–12, kurze Pause dazwischen. Die letzten zwei Wiederholungen dürfen schwer sein, nicht unsauber.',
@@ -5536,6 +5542,28 @@ function renderCheckinFood() {
   const wk = document.getElementById('checkin-food-week');
   if (wk) wk.textContent = `Diese Woche (${n} ${n === 1 ? 'Tag' : 'Tage'}): ` + FOOD_CHECKS.map(f => `${f.short} ${counts[f.k]}`).join(' · ');
 }
+
+// Wöchentlich (ab Freitag, bis beantwortet): echte Gespräche, nicht Arbeit.
+// Dossier Modul 7, Ziel ≥ 2 Personen, bei null ein sanfter Vorschlag. Kein XP.
+function talkWeekKey() {
+  const m = new Date(); m.setHours(12, 0, 0, 0); m.setDate(m.getDate() - ((m.getDay() + 6) % 7));
+  return 'talk_week_' + getLocalDateKey(m);
+}
+function renderCheckinTalk() {
+  const el = document.getElementById('checkin-talk');
+  if (!el) return;
+  const dow = (new Date().getDay() + 6) % 7; // 0 = Montag
+  const saved = storageGet(talkWeekKey());
+  if (dow < 4 && saved == null) { el.innerHTML = ''; return; }
+  const ell = '<svg class="h-seg-ellipse" viewBox="0 0 80 40" preserveAspectRatio="none" aria-hidden="true"><path d="M44 4C64 3 78 10 77 20S62 37 40 37 3 31 3 20 18 5 46 6"/></svg>';
+  const btn = (v, label) => `<button type="button" class="h-seg-btn${saved === v ? ' active' : ''}" aria-pressed="${saved === v}" onclick="setTalkWeek('${v}')">${label}${ell}</button>`;
+  const note = saved === '0' ? 'Vielleicht schreibst du morgen jemandem, den du lange nicht gesprochen hast.'
+    : saved === '1' ? 'Eins ist gut, zwei sind das Ziel.' : saved ? 'Ziel erreicht.' : '';
+  el.innerHTML = `<div class="h-meta" style="margin-bottom:10px">Mit wie vielen Menschen hattest du diese Woche ein echtes Gespräch, nicht über Arbeit?</div>
+    <div class="h-seg" role="group" aria-label="Gespräche diese Woche" style="margin-bottom:8px">${btn('0', 'Keinem')}${btn('1', 'Einem')}${btn('2', 'Zwei')}${btn('3', 'Drei +')}</div>
+    <div class="h-meta" style="margin-bottom:24px">${note}</div>`;
+}
+function setTalkWeek(v) { storageSet(talkWeekKey(), v); renderCheckinTalk(); }
 
 function renderCheckinHeldList() {
   const el = document.getElementById('checkin-held-list');
@@ -8221,6 +8249,25 @@ async function migrateLongevityPaketAV1() {
   storageSet('longevity_paket_a_v1', '1');
 }
 
+// Paket C (Dossier Modul 8): Zähne zweimal täglich, Zwischenräume abends,
+// Sonnenschutz morgens. Haut-Selbstcheck monatlich steht in der Vorsorge,
+// die Gesprächsfrage einmal pro Woche im Abend-Check-in.
+async function migrateLongevityPaketCV1() {
+  if (storageGet('longevity_paket_c_v1') === '1') return;
+  writeLongevityBackup();
+  const add = async (id, newSteps, atStart) => {
+    const g = getGoal(id);
+    if (!g) return;
+    const have = new Set((g.steps || []).map(st => st.title));
+    const fresh = newSteps.filter(st => !have.has(st.title));
+    if (!fresh.length) return;
+    await saveGoal({ ...g, steps: atStart ? [...fresh, ...(g.steps || [])] : [...(g.steps || []), ...fresh] });
+  };
+  await add('goal-from-morning', [{ title: 'Zähne putzen', sec: 120, mini: true }, { title: 'Sonnenschutz', sec: 60, mini: true }], false);
+  await add('goal-abendroutine', [{ title: 'Zähne & Zwischenräume', sec: 240, mini: true }], true);
+  storageSet('longevity_paket_c_v1', '1');
+}
+
 async function migrateSupplementSetV1() {
   if (storageGet('supplement_set_v1') === '1') return;
   const all = getItems({ type: 'supplement' });
@@ -10448,6 +10495,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await seedLegacyProtocolsV3();
   await migrateLongevityCleanupV1();
   await migrateLongevityPaketAV1();
+  await migrateLongevityPaketCV1();
   updateVorsorgeBadge();
   storageSet('theme_auto_default', computeThemeAutoDefault());
   applyTheme(false);

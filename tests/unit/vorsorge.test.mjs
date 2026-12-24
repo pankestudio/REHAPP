@@ -25,8 +25,8 @@ const check = id => L.CHECKS.find(c => c.id === id);
 const st = (id, logs = [], profile = P, today = TODAY) => L.dueStatus(check(id), logs, profile, today);
 const log = (checkId, date, extra = {}) => ({ kind: 'log', checkId, date, ...extra });
 
-test('CHECKS enthält genau die IDs aus Modul 6', () => {
-  eq(L.CHECKS.map(c => c.id).sort(), ['bp_week', 'checkup35', 'colo', 'covid', 'crc_family', 'crc_start', 'dental', 'eyes', 'flu', 'fsme', 'hearing', 'ifobt', 'lpa_once', 'lung_ldct', 'pcv20', 'psa_decision', 'psa_followup', 'skin', 'td', 'zoster'].sort());
+test('CHECKS enthält genau die IDs aus Modul 6 plus Haut-Selbstcheck (Modul 8)', () => {
+  eq(L.CHECKS.map(c => c.id).sort(), ['bp_week', 'checkup35', 'colo', 'covid', 'crc_family', 'crc_start', 'dental', 'eyes', 'flu', 'fsme', 'hearing', 'ifobt', 'lpa_once', 'lung_ldct', 'pcv20', 'psa_decision', 'psa_followup', 'skin', 'skin_selfcheck', 'td', 'zoster'].sort());
 });
 
 test('nextPsaDate: 1,2 → 5 Jahre, 2,1 → 2 Jahre, 3,4 → 3 Monate mit Hinweis', () => {
@@ -102,7 +102,7 @@ test('UCLA-3 ab 6, Epworth ab 11/16, ISI ab 15', () => {
 test('dueStatus: Profil 1981/m ohne Einträge', () => {
   const list = L.checkList(P, [], TODAY).map(r => `${r.check.id}:${r.status}${r.startAge || ''}`);
   eq(list, [
-    'checkup35:faellig', 'lpa_once:faellig', 'skin:faellig', 'psa_decision:faellig', 'td:faellig', 'dental:faellig', 'eyes:faellig', 'bp_week:faellig',
+    'checkup35:faellig', 'lpa_once:faellig', 'skin:faellig', 'skin_selfcheck:faellig', 'psa_decision:faellig', 'td:faellig', 'dental:faellig', 'eyes:faellig', 'bp_week:faellig',
     'crc_start:spaeter50', 'hearing:spaeter50', 'flu:spaeter60', 'zoster:spaeter60', 'pcv20:spaeter60', 'covid:spaeter75',
   ]);
 });

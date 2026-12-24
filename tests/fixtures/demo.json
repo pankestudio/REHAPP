@@ -2873,6 +2873,12 @@
    "date": "2024-09-03"
   },
   {
+   "id": "demo-log-skin_selfcheck",
+   "kind": "log",
+   "checkId": "skin_selfcheck",
+   "date": "2026-10-20"
+  },
+  {
    "id": "demo-log-bp_week",
    "kind": "log",
    "checkId": "bp_week",
