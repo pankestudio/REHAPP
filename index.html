@@ -7776,22 +7776,37 @@ const CONTENT_TYPE_DEFS = [
   { type: 'exercise',   label: 'Übungen' },
 ];
 
+// Ausgeblendete Einträge liegen zugeklappt unter der aktiven Liste (24.12.)
+const _ceHiddenOpen = {};
+function toggleCeHidden(type) {
+  _ceHiddenOpen[type] = !_ceHiddenOpen[type];
+  const el = document.getElementById('set-content-editor');
+  if (el) el.innerHTML = buildContentEditorPanel();
+}
 function buildContentEditorPanel() {
   const sections = CONTENT_TYPE_DEFS.map(({ type, label }) => {
-    const rows = getItems({ type });
-    const rowsHtml = rows.length ? `<div class="h-list">` + rows.map(it => `
+    const all = getItems({ type });
+    const rows = all.filter(it => it.active);
+    const hidden = all.filter(it => !it.active);
+    const open = _ceHiddenOpen[type];
+    const rowHtml = it => `
       <div class="h-row" id="setrow-${type === 'supplement' ? 'supplement' : type}-${it.id}" onclick="openItemEditor('${it.id}')" style="${it.active ? '' : 'opacity:.5'}">
         <div class="h-row-body">
           <div class="h-row-title">${escapeHtml(it.title)}</div>
-          <div class="h-row-meta">${it.active ? '' : 'Inaktiv'}${it.dose ? (it.active ? '' : ' · ') + escapeHtml(it.dose) : ''}</div>
+          <div class="h-row-meta">${it.active ? '' : 'Ausgeblendet'}${it.dose ? (it.active ? '' : ' · ') + escapeHtml(it.dose) : ''}</div>
         </div>
         <div class="h-row-chevron">›</div>
-      </div>
-    `).join('') + `</div>` : `<div class="h-meta" style="padding:8px 0 16px">Noch keine Einträge.</div>`;
+      </div>`;
+    const hiddenHtml = hidden.length ? `
+      <div class="h-list"><div class="h-row" onclick="toggleCeHidden('${type}')" aria-expanded="${open ? 'true' : 'false'}">
+        <div class="h-row-body"><div class="h-row-meta">Ausgeblendet (${hidden.length})</div></div>
+        <div class="h-row-chevron">${open ? '⌄' : '›'}</div>
+      </div>${open ? hidden.map(rowHtml).join('') : ''}</div>` : '';
+    const rowsHtml = (rows.length ? `<div class="h-list">` + rows.map(rowHtml).join('') + `</div>` : `<div class="h-meta" style="padding:8px 0 16px">Nichts aktiv.</div>`) + hiddenHtml;
     return `
       <div style="margin-bottom:20px">
         <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px">
-          <span class="h-meta">${escapeHtml(label)} · ${rows.length}</span>
+          <span class="h-meta">${escapeHtml(label)} · ${rows.length} aktiv</span>
           <button type="button" class="h-pill h-pill--outline" style="min-height:32px;padding:0 14px;font-size:12px" onclick="openItemEditor(null,'${type}')">+ Neu</button>
         </div>
         ${rowsHtml}
@@ -8061,6 +8076,49 @@ async function migrateVitaminD800V1() {
   }
   storageSet('supp_vitd_800_v1', '1');
 }
+// ══════════════ LONGEVITY-UMBAU (24.12.2026) ══════════════
+// Der Fuß ist geheilt: Reha-Inhalte werden ausgeblendet bzw. archiviert
+// (nichts gelöscht, Verlauf und Abzeichen bleiben), Supplemente nach
+// Entscheidung des Nutzers. Flags mit Präfix longevity_ sind gerätebezogen
+// (SYNC_LS_EXCLUDE): jedes Gerät führt die Umstellung selbst aus.
+const LONGEVITY_BACKUP_KEY = 'backup_before_longevity_v1';
+const REHA_EXERCISE_IDS = ['exercise-foot-activation', 'exercise-mechano', 'exercise-sensory', 'exercise-imagery', 'exercise-scrubbing', 'exercise-viz', 'exercise-4-6-lymph'];
+const REHA_STEP_TITLES = ['Fuß-Aktivierung', 'Gangschulung', 'Elektrostimulation', 'Fuß-Regeneration'];
+const LONGEVITY_ARCHIVE_GOAL_IDS = ['goal-from-no_carbs', 'goal-from-gluten_free', 'goal-from-no_sugar'];
+const SUPP_LONGEVITY_ACTIVE = ['supp-vitamin-c', 'supp-magnesium-bisglycinate', 'supp-d3-k2-kombi', 'supp-kollagen-typ-i-ii', 'supp-kreatin'];
+function writeLongevityBackup() {
+  if (storageGet(LONGEVITY_BACKUP_KEY)) return;
+  try { storageSet(LONGEVITY_BACKUP_KEY, JSON.stringify({ at: new Date().toISOString(), items: _contentCache, goals: getGoals({}) })); }
+  catch (err) { console.warn('Backup vor Longevity-Umbau fehlgeschlagen', err); }
+}
+async function migrateLongevityCleanupV1() {
+  if (storageGet('longevity_cleanup_v1') === '1') return;
+  writeLongevityBackup();
+  for (const it of getItems({ type: 'exercise' })) {
+    if (REHA_EXERCISE_IDS.includes(it.id) && it.active) await saveItem({ ...it, active: false });
+  }
+  for (const g of getGoals({})) {
+    if (g.kind === 'routine' && (g.steps || []).some(st => REHA_STEP_TITLES.includes(st.title))) {
+      await saveGoal({ ...g, steps: g.steps.filter(st => !REHA_STEP_TITLES.includes(st.title)) });
+    }
+    if (LONGEVITY_ARCHIVE_GOAL_IDS.includes(g.id) && !g.archived) await saveGoal({ ...g, archived: true });
+  }
+  const supps = getItems({ type: 'supplement' });
+  if (!supps.some(i => i.id === 'supp-kreatin')) {
+    await saveItem({ id: 'supp-kreatin', type: 'supplement', title: 'Kreatin', dose: 'lt. Packung', time: 'morning', block: null,
+      schedule: { days: [] }, xp: 5, notify: false, active: true, order: Math.max(0, ...supps.map(i => i.order || 0)) + 1,
+      details: { mechanism: 'Füllt den schnellen Energiespeicher der Muskeln. Wirkt zusammen mit Krafttraining, täglich und dauerhaft.',
+        synergy: 'Krafttraining. Die Einnahmezeit ist egal, Regelmäßigkeit zählt.',
+        caution: 'Kann den Kreatininwert im Blut scheinbar erhöhen, bei Laborwerten erwähnen. Bei Nierenerkrankung vorher ärztlich klären. Menge laut Packung.',
+        natural: 'Fleisch und Fisch, aber in kleinen Mengen.' } });
+  }
+  for (const it of getItems({ type: 'supplement' })) {
+    const on = SUPP_LONGEVITY_ACTIVE.includes(it.id);
+    if (it.active !== on) await saveItem({ ...it, active: on });
+  }
+  storageSet('longevity_cleanup_v1', '1');
+}
+
 async function migrateSupplementSetV1() {
   if (storageGet('supplement_set_v1') === '1') return;
   const all = getItems({ type: 'supplement' });
@@ -9603,7 +9661,7 @@ function awardXP(actionKey, amount, label, options = {}) {
 const SYNC_URL = '/.netlify/functions/sync';
 const SYNC_STORES = [CONTENT_STORE, GOAL_STORE, LOG_STORE, EARNED_STORE, CHECK_STORE];
 // theme_auto_default wird beim Start aus der Abendroutine berechnet, gehört also nicht in den Abgleich
-const SYNC_LS_EXCLUDE = /^(sync_|backup_|push_|draft:|panel_open_|collapsed|collapse_defaults|settings_fontsize|last_backup_notice_ts|last_export_ts|rehapp_|sw_|theme_auto_default$)/;
+const SYNC_LS_EXCLUDE = /^(sync_|backup_|push_|draft:|panel_open_|collapsed|collapse_defaults|settings_fontsize|last_backup_notice_ts|last_export_ts|rehapp_|sw_|longevity_|theme_auto_default$)/;
 const SYNC_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 var _syncTrack = false, _syncApplying = false, _syncMeta = null, _syncMetaTimer = null, _syncPushTimer = null;
 var _syncBusy = null, _syncPendingReload = false, _syncLastError = "";
@@ -10286,6 +10344,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await seedExercisesIfNeeded();
   await seedAtmungExercisesV2();
   await seedLegacyProtocolsV3();
+  await migrateLongevityCleanupV1();
   updateVorsorgeBadge();
   storageSet('theme_auto_default', computeThemeAutoDefault());
   applyTheme(false);
