@@ -1023,6 +1023,19 @@ button[aria-pressed]:active { transform: scale(.96); }
     </div>
   </div>
 
+  <!-- RAUCHFREI-SHEET: Rauchstopp-Tag, Vorbereitung, Verlangen überstehen, Auslöser, Hilfe -->
+  <div class="h-sheet-overlay" id="rauchfrei-sheet-overlay" role="dialog" aria-modal="true" aria-label="Rauchfrei">
+    <div class="h-embed" style="max-width:480px;margin:0 auto;padding:calc(16px + var(--safe-top)) 20px calc(32px + var(--safe-bot))">
+      <div class="h-header">
+        <div class="h-title" style="font-size:24px">Rauchfrei</div>
+        <button type="button" class="h-circle-btn h-circle-btn--sm" onclick="closeRauchfreiSheet()" aria-label="Schließen">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"><line x1="4" y1="4" x2="20" y2="20"/><line x1="20" y1="4" x2="4" y2="20"/></svg>
+        </button>
+      </div>
+      <div id="rauchfrei-sheet-body"></div>
+    </div>
+  </div>
+
   <!-- SUPPLEMENTE-SHEET (Hybrid Aufräumen): aktuelles Zeitfenster, Abhak-Liste -->
   <div class="h-sheet-overlay" id="supplemente-sheet-overlay" role="dialog" aria-modal="true" aria-label="Supplemente">
     <div class="h-embed" style="max-width:480px;margin:0 auto;padding:calc(16px + var(--safe-top)) 20px calc(32px + var(--safe-bot))">
@@ -3938,6 +3951,7 @@ async function initGoalsStore() {
     await migrateGoalsToV3();
     storageSet('goals_migrated_v3', '1');
   }
+  await seedRauchfreiV1();
   checkNewUnlocks();
 }
 
@@ -4066,6 +4080,7 @@ async function tapVerzicht(goalId) {
   if (!c) return;
   const btn = document.getElementById('vz-pill-' + goalId);
   if (btn && !_reducedMotion) btn.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' });
+  if (c.since && c.since > getLocalDateKey()) { toast('Zählt ab ' + rauchfreiDateLabel(c.since)); return; }
   const wasHeld = isCounterHeldToday(c);
   await answerCounter(c, wasHeld ? null : true);
   // "Kein Alkohol" gehalten heißt auch "Im Rahmen" gehalten
@@ -4144,6 +4159,12 @@ function computeHeuteHeaderXP() {
     total += n;
     if (k === 'tasks_' + todayKey) today += n;
   }
+  // Rauchfrei: jedes überstandene Verlangen
+  getRauchfreiLog().forEach(e => {
+    if (!e.done) return;
+    total += RAUCHFREI_XP_VERLANGEN;
+    if (getLocalDateKey(new Date(e.ts)) === todayKey) today += RAUCHFREI_XP_VERLANGEN;
+  });
   const legacy = parseInt(storageGet('xp_legacy_total') || '0', 10);
   return { today, total: total + legacy };
 }
@@ -4665,7 +4686,7 @@ function renderVerzichtPills() {
   return `<div class="h-meta" style="margin:16px 0 8px">Verzicht heute</div><div style="display:flex;flex-wrap:wrap;gap:8px">` +
     counters.map(c => {
       const done = isCounterHeldToday(c);
-      return `<button type="button" class="h-pill h-pill--outline" id="vz-pill-${c.id}" aria-pressed="${done}" style="min-height:40px;padding:0 16px;font-size:14px${done ? '' : ';color:var(--muted)'}" onclick="tapVerzicht('${c.id}')">${done ? '✓' : '+'} ${escapeHtml(c.title)} · ${computeCounterDays(c)}</button>`;
+      return `<button type="button" class="h-pill h-pill--outline" id="vz-pill-${c.id}" aria-pressed="${done}" style="min-height:40px;padding:0 16px;font-size:14px${done ? '' : ';color:var(--muted)'}" onclick="tapVerzicht('${c.id}')">${done ? '✓' : '+'} ${escapeHtml(c.title)} · ${c.since > getLocalDateKey() ? 'ab ' + new Date(c.since + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' }) : computeCounterDays(c)}</button>`;
     }).join('') + `</div>`;
 }
 async function tapGelegenheit(goalId) {
@@ -5090,6 +5111,18 @@ function renderHeuteModuleList() {
       </div>
     </div>`;
     })() : '',
+    mods.rauchfrei ? (() => {
+      const g = getRauchfrei(), left = rauchfreiDaysLeft(g);
+      const meta = left > 0 ? `Rauchstopp ${rauchfreiDateLabel(g.since)} · noch ${left} ${left === 1 ? 'Tag' : 'Tage'}`
+        : `Tag ${computeCounterDays(g)} · ${fmtCount(rauchfreiNotSmoked(g))} nicht geraucht`;
+      return `
+    <div class="h-row" onclick="openRauchfreiSheet()" style="display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:14px 0;border-bottom:1px solid var(--line);cursor:pointer">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+        <div><div class="h-text" style="font-size:17px">Rauchfrei</div><div class="h-meta" style="font-size:13.5px">${meta}</div></div>
+        <button type="button" class="h-pill h-pill--outline" style="min-height:40px;padding:0 16px;font-size:15px;flex-shrink:0" onclick="event.stopPropagation(); startRauchfreiSos()" aria-label="Verlangen überstehen, drei Minuten">Verlangen</button>
+      </div>
+    </div>`;
+    })() : '',
     mods.supp ? `
     <div class="h-row" onclick="openSupplementeSheet()" style="display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:14px 0;cursor:pointer">
       <div style="display:flex;align-items:flex-end;justify-content:space-between">
@@ -5101,7 +5134,7 @@ function renderHeuteModuleList() {
 ` : '',
   ].join('');
   const listSec = document.querySelector('.h-section[data-section-key="home:heute-noch"]');
-  if (listSec) listSec.style.display = (mods.fasten || mods.wasser || mods.supp || mods.schlaf || TALLY_MODULES.some(t => mods[t.key])) ? '' : 'none';
+  if (listSec) listSec.style.display = (mods.fasten || mods.wasser || mods.supp || mods.schlaf || mods.rauchfrei || TALLY_MODULES.some(t => mods[t.key])) ? '' : 'none';
   renderNextUp();
 }
 
@@ -5166,6 +5199,163 @@ function exportSchlafPlan(type) {
     toast(`Google-Kalender — ${plan.length} Einträge geöffnet`);
   }
 }
+// ══════════════ RAUCHFREI (24.12.2026) ══════════════
+// Baut auf dem Verzicht-Zähler auf (abgehakte Tage, ein Ausrutscher kostet
+// nur diesen Tag, nur „Neu anfangen" setzt zurück). Dazu: Rauchstopp-Tag mit
+// Vorbereitung, SOS „Verlangen überstehen" (3 Min Player, danach Stärke und
+// Situation), Auslöser-Auswertung und Hilfe ohne Dosierungen.
+const RAUCHFREI_ID = 'goal-rauchfrei';
+const RAUCHFREI_XP_VERLANGEN = 15;
+const RAUCHFREI_MEILENSTEINE = [1, 3, 7, 30, 90, 365];
+// Index = Tage bis zum Rauchstopp (1 = Tag davor). Weiter weg: von vorn.
+const RAUCHFREI_VORBEREITUNG = [
+  null,
+  'Tabak, Blättchen, Filter, Feuerzeuge und Aschenbecher aus Wohnung, Taschen und Jacken räumen',
+  'Silvester planen: Wo wird geraucht, und was machst du dann?',
+  'Jacken waschen und gründlich lüften, damit nichts mehr nach Rauch riecht',
+  'Den SOS-Knopf „Verlangen überstehen" einmal ausprobieren',
+  'Ersatz für Hände und Mund bereitlegen: zuckerfreier Kaugummi, Gemüsesticks, Wasser',
+  'Für jeden Auslöser einen Ersatz überlegen, zum Beispiel Kaffee → kurz raus',
+  'Beim Arzt nach Unterstützung beim Rauchstopp fragen',
+  'Zwei Menschen erzählen, dass du am Rauchstopp-Tag aufhörst',
+  'Heute jede Zigarette notieren: wann und warum',
+];
+const RAUCHFREI_SITUATIONEN = ['Kaffee', 'Nach dem Essen', 'Stress', 'Alkohol', 'Langeweile', 'Mit anderen', 'Unterwegs', 'Anderes'];
+const RAUCHFREI_STAERKE = [{ v: 1, label: 'Leicht' }, { v: 2, label: 'Mittel' }, { v: 3, label: 'Stark' }];
+const RAUCHFREI_SOS_STEPS = [
+  { title: 'Atmen', desc: 'Vier Sekunden ein, sechs aus. Verlangen ist eine Welle, du surfst nur drüber.', sec: 60 },
+  { title: 'Wasser', desc: 'Ein großes Glas Wasser, langsam trinken. Hände und Mund haben was zu tun.', sec: 45 },
+  { title: 'Raus aus der Situation', desc: 'Aufstehen, Fenster auf oder kurz vor die Tür, ohne Tabak. Ein paar Schritte, Schultern locker.', sec: 75 },
+];
+function getRauchfrei() { const g = getGoal(RAUCHFREI_ID); return g && !g.archived ? g : null; }
+async function seedRauchfreiV1() {
+  if (storageGet('rauchfrei_seeded_v1') === '1') return;
+  if (!getGoal(RAUCHFREI_ID)) {
+    await saveGoal({ id: RAUCHFREI_ID, title: 'Rauchfrei', category: 'verzicht', icon: 'zigarette', kind: 'counter',
+      since: '2027-01-02', held: [], smoke: { perDay: 10, what: 'Selbstgedrehte' },
+      archived: false, paused: false, createdAt: Date.now() });
+  }
+  storageSet('rauchfrei_seeded_v1', '1');
+}
+function rauchfreiDaysLeft(g) {
+  const a = new Date(getLocalDateKey() + 'T12:00:00'), b = new Date(g.since + 'T12:00:00');
+  return Math.round((b - a) / 86400000);
+}
+function rauchfreiDateLabel(key) { return new Date(key + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long' }); }
+function rauchfreiPrep(daysLeft) {
+  if (daysLeft < 1) return null;
+  const n = RAUCHFREI_VORBEREITUNG.length - 1;
+  return RAUCHFREI_VORBEREITUNG[((daysLeft - 1) % n) + 1];
+}
+function getRauchfreiLog() {
+  try { const a = JSON.parse(storageGet('rauchfrei_log') || '[]'); return Array.isArray(a) ? a : []; } catch (err) { return []; }
+}
+function rauchfreiNotSmoked(g) { return computeCounterDays(g) * ((g.smoke && g.smoke.perDay) || 10); }
+function rauchfreiNextMilestone(days) { return RAUCHFREI_MEILENSTEINE.find(m => m > days) || null; }
+function rauchfreiTopSituations() {
+  const counts = {};
+  getRauchfreiLog().forEach(e => { if (e.sit) counts[e.sit] = (counts[e.sit] || 0) + 1; });
+  return Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 3);
+}
+function startRauchfreiSos() {
+  const id = 'v' + Date.now();
+  openProtocolPlayer(RAUCHFREI_SOS_STEPS, 'Verlangen überstehen', null, { type: 'verlangen', id });
+}
+function rauchfreiSaveUrge(id, field, value, btn) {
+  const log = getRauchfreiLog();
+  let e = log.find(x => x.id === id);
+  if (!e) { e = { id, ts: Date.now() }; log.push(e); }
+  e[field] = value;
+  storageSet('rauchfrei_log', JSON.stringify(log.slice(-1000)));
+  if (btn) {
+    btn.parentElement.querySelectorAll('.h-pill').forEach(b => { b.classList.add('h-pill--outline'); b.setAttribute('aria-pressed', 'false'); });
+    btn.classList.remove('h-pill--outline'); btn.setAttribute('aria-pressed', 'true');
+  }
+}
+function renderRauchfreiAfter(box, after) {
+  // Überstanden zählt sofort, Stärke und Situation sind freiwillig
+  rauchfreiSaveUrge(after.id, 'done', 1);
+  const chips = (field, list) => `<div class="h-chip-row" style="justify-content:center;margin-bottom:12px">${list.map(x => {
+    const v = typeof x === 'string' ? x : x.v, label = typeof x === 'string' ? x : x.label;
+    return `<button type="button" class="h-pill h-pill--outline" aria-pressed="false" onclick="rauchfreiSaveUrge('${after.id}', '${field}', ${JSON.stringify(v).replace(/"/g, '&quot;')}, this)">${escapeHtml(label)}</button>`;
+  }).join('')}</div>`;
+  box.innerHTML = `<div class="h-text" style="margin-bottom:8px">Überstanden. +${RAUCHFREI_XP_VERLANGEN} XP</div>
+    <div class="h-meta" style="margin-bottom:8px">Wie stark war es?</div>${chips('s', RAUCHFREI_STAERKE)}
+    <div class="h-meta" style="margin-bottom:8px">Wobei kam es?</div>${chips('sit', RAUCHFREI_SITUATIONEN)}`;
+  box.style.display = 'block';
+}
+function openRauchfreiSheet() { renderRauchfreiSheet(); document.getElementById('rauchfrei-sheet-overlay').classList.add('open'); }
+function closeRauchfreiSheet() { document.getElementById('rauchfrei-sheet-overlay').classList.remove('open'); buildHeuteScreen(); }
+function renderRauchfreiSheet() {
+  const g = getRauchfrei();
+  const body = document.getElementById('rauchfrei-sheet-body');
+  if (!body) return;
+  if (!g) { body.innerHTML = '<div class="h-meta">Rauchfrei ist archiviert.</div>'; return; }
+  const left = rauchfreiDaysLeft(g);
+  const urges = getRauchfreiLog().filter(e => e.done).length;
+  const perDay = (g.smoke && g.smoke.perDay) || 10;
+  const days = computeCounterDays(g);
+  const next = rauchfreiNextMilestone(days);
+  const prep = rauchfreiPrep(left);
+  const top = rauchfreiTopSituations();
+  const logged = getRauchfreiLog().filter(e => e.sit).length;
+  const pill = 'min-height:44px;padding:0 16px;font-size:15px';
+  body.innerHTML = `
+    ${left > 0 ? `
+      <div class="h-title" style="font-size:56px;margin:8px 0 0">noch ${left} ${left === 1 ? 'Tag' : 'Tage'}</div>
+      <div class="h-meta" style="margin-bottom:20px">Rauchstopp am ${rauchfreiDateLabel(g.since)}</div>
+      <div class="h-meta" style="margin-bottom:6px">Vorbereitung heute</div>
+      <div class="h-text" style="margin-bottom:12px">${escapeHtml(prep)}</div>
+      <button type="button" class="h-pill h-pill--outline" style="${pill};margin-bottom:24px" onclick="rauchfreiPrepToTasks()">In „Drei für heute“ übernehmen</button>` : `
+      <div class="h-title" style="font-size:56px;margin:8px 0 0">Tag ${days}</div>
+      <div class="h-meta" style="margin-bottom:20px">${fmtCount(days * perDay)} Selbstgedrehte nicht geraucht${next ? ` · nächster Meilenstein: ${next} ${next === 1 ? 'Tag' : 'Tage'}` : ''}</div>`}
+    <button type="button" class="h-pill h-pill--shadow" data-gelb="ueberwindung" style="width:100%;margin-bottom:8px" onclick="closeRauchfreiSheet(); startRauchfreiSos()">Verlangen überstehen · 3 Min</button>
+    <div class="h-meta" style="margin-bottom:24px">Verlangen klingt nach ein paar Minuten ab. Bisher überstanden: ${urges}.</div>
+    <div class="h-meta" style="margin-bottom:6px">Deine Auslöser</div>
+    ${logged >= 5 ? `<div class="h-list" style="margin-bottom:24px">${top.map(([sit, n]) => `<div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">${escapeHtml(sit)}</div></div><div class="h-meta">${n}×</div></div>`).join('')}</div>`
+      : `<div class="h-text" style="margin-bottom:24px;color:var(--muted)">Nach fünf notierten Momenten siehst du hier, wobei das Verlangen am häufigsten kommt.</div>`}
+    <div class="h-meta" style="margin-bottom:6px">Ausrutscher</div>
+    <div class="h-text" style="margin-bottom:24px">Eine Zigarette kostet nur diesen Tag: nicht abhaken, morgen weiter. Erst wenn du wieder richtig anfängst, setzt du neu an.</div>
+    <div class="h-meta" style="margin-bottom:6px">Hilfe</div>
+    <div class="h-text" style="margin-bottom:12px">Mit Unterstützung fällt der Rauchstopp leichter. Medikamente zur Rauchentwöhnung zahlt die Krankenkasse unter bestimmten Voraussetzungen. Sprich dafür mit deiner Ärztin oder deinem Arzt.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px">
+      <button type="button" class="h-pill h-pill--outline" style="${pill}" onclick="location.href='tel:08008313131'">Rauchfrei-Telefon anrufen</button>
+      <button type="button" class="h-pill h-pill--outline" style="${pill}" onclick="window.open('https://www.rauchfrei-info.de', '_blank', 'noopener')">rauchfrei-info.de öffnen</button>
+    </div>
+    <div class="h-meta" style="margin-bottom:24px">BIÖG-Telefonberatung 0800 8 31 31 31, kostenfrei, Mo–Do 10–22 Uhr, Fr–So 10–18 Uhr.</div>
+    <div class="h-list">
+      <div class="h-row" style="cursor:default"><label class="h-row-body" for="rauchfrei-since"><div class="h-row-title">Rauchstopp-Tag</div></label>
+        <input type="date" id="rauchfrei-since" value="${g.since}" onchange="setRauchfreiSince(this.value)" style="min-height:44px;background:transparent;border:1px solid var(--line);padding:8px 10px;color:var(--ink);font-family:var(--ui);font-size:15px"></div>
+      <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Neu anfangen</div><div class="h-row-meta">Nach einem echten Rückfall, zählt ab morgen</div></div>
+        <button type="button" class="h-pill h-pill--outline" style="${pill}" onclick="confirmRauchfreiReset()">Zähler zurücksetzen</button></div>
+    </div>`;
+}
+async function setRauchfreiSince(v) {
+  const g = getRauchfrei();
+  if (!g || !/^\d{4}-\d\d-\d\d$/.test(v)) return;
+  g.since = v; delete g.answer;
+  await saveGoal(g);
+  renderRauchfreiSheet();
+  toast('Rauchstopp am ' + rauchfreiDateLabel(v));
+}
+function confirmRauchfreiReset() {
+  openConfirmDialog({ title: 'Rauchfrei-Zähler zurücksetzen?', body: 'Die Serie beginnt morgen neu. Überstandenes Verlangen und Auslöser bleiben gespeichert.',
+    confirmLabel: 'Zähler zurücksetzen', onConfirm: async () => { const g = getRauchfrei(); if (g) await answerCounter(g, false); renderRauchfreiSheet(); toast('Morgen geht es neu los'); } });
+}
+function rauchfreiPrepToTasks() {
+  const g = getRauchfrei();
+  const prep = g && rauchfreiPrep(rauchfreiDaysLeft(g));
+  if (!prep) return;
+  const tasks = getTasks();
+  if (tasks.some(t => t.t === prep)) { toast('Steht schon in „Drei für heute“'); return; }
+  const i = tasks.findIndex(t => !t.t);
+  if (i < 0) { toast('„Drei für heute“ ist schon voll'); return; }
+  tasks[i] = { t: prep, done: false, at: '' };
+  saveTasks(tasks);
+  buildHeuteScreen();
+  toast('In „Drei für heute“ übernommen');
+}
+
 function openWasserSheet() { buildWater(); document.getElementById('wasser-sheet-overlay').classList.add('open'); }
 function closeWasserSheet() { document.getElementById('wasser-sheet-overlay').classList.remove('open'); renderHeuteModuleList(); }
 function openSupplementeSheet() { initSuppTab(); document.getElementById('supplemente-sheet-overlay').classList.add('open'); }
@@ -5994,6 +6184,7 @@ function renderPlayerAfter(after) {
   box.style.display = 'none';
   if (!after) return;
   if (after.flag) storageSet(after.flag, '1');
+  if (after.type === 'verlangen') { renderRauchfreiAfter(box, after); return; }
   if (after.type === 'vagus') {
     storageSet('xp_award_ever_vagus_drill_complete', '1');
     const count = parseInt(storageGet('vagus_session_count') || '0', 10) + 1;
@@ -7766,6 +7957,7 @@ function getHeuteModules() {
     liegestuetze: storageGet('heute_liegestuetze') !== '0',
     schritte: storageGet('heute_schritte') !== '0',
     schlaf: storageGet('heute_schlaf') !== '0',
+    rauchfrei: storageGet('heute_rauchfrei') !== '0' && !!getRauchfrei() && !getRauchfrei().paused,
   };
 }
 function hhmmAdd(hhmm, deltaMin) {
@@ -7832,6 +8024,7 @@ function renderMeinTagSettings() {
         <div class="h-seg" role="group" aria-label="Fasten in Heute" style="flex-basis:100%">${seg('auto', 'Wenn aktiv')}${seg('immer', 'Immer')}${seg('aus', 'Aus')}</div></div>
       <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Wasser</div></div>${sw('heute_wasser', mods.wasser, 'Wasser in Heute zeigen')}</div>
       <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Schlaf-Fahrplan</div><div class="h-row-meta">Koffein-Stopp, Licht dimmen, Atmen – rückwärts ab ${getTagRhythmus().schlaf}</div></div>${sw('heute_schlaf', mods.schlaf, 'Schlaf-Fahrplan in Heute zeigen')}</div>
+      ${getRauchfrei() ? `<div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Rauchfrei</div><div class="h-row-meta">Rauchstopp-Tag, Verlangen überstehen, Auslöser</div></div>${sw('heute_rauchfrei', storageGet('heute_rauchfrei') !== '0', 'Rauchfrei in Heute zeigen')}</div>` : ''}
       ${TALLY_MODULES.map(t => `<div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">${t.title}</div><div class="h-row-meta">${fmtCount(getTallyTarget(t.key))} am Tag, in ${fmtCount(t.step)}er-Schritten</div></div>${sw('heute_' + t.key, mods[t.key], t.title + ' in Heute zeigen')}</div>`).join('')}
       <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Supplemente</div><div class="h-row-meta">Während des 100-h-Fastens ausgeblendet</div></div>${sw('heute_supp', storageGet('heute_supp') !== '0', 'Supplemente in Heute zeigen')}</div>
       <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Drei für heute</div><div class="h-row-meta">Drei eigene Aufgaben pro Tag, je +10 XP</div></div>${sw('heute_drei', mods.drei, 'Drei für heute zeigen')}</div>
