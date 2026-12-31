@@ -4115,7 +4115,14 @@ async function tapVerzicht(goalId) {
   if (!c) return;
   const btn = document.getElementById('vz-pill-' + goalId);
   if (btn && !_reducedMotion) btn.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' });
-  if (c.since && c.since > getLocalDateKey()) { toast('Zählt ab ' + rauchfreiDateLabel(c.since)); return; }
+  if (c.since && c.since > getLocalDateKey()) {
+    // Früher anfangen geht: Start auf heute ziehen und gleich abhaken
+    toast('Zählt ab ' + rauchfreiDateLabel(c.since), { duration: 6000, action: { label: 'Heute starten', onClick: async () => {
+      const g = getGoal(goalId); if (!g) return;
+      g.since = getLocalDateKey(); delete g.answer; await saveGoal(g); await tapVerzicht(goalId);
+    } } });
+    return;
+  }
   const wasHeld = isCounterHeldToday(c);
   await answerCounter(c, wasHeld ? null : true);
   // "Kein Alkohol" gehalten heißt auch "Im Rahmen" gehalten
@@ -5232,7 +5239,10 @@ function renderHeuteModuleList() {
     <div class="h-row" onclick="openRauchfreiSheet()" style="display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:14px 0;border-bottom:1px solid var(--line);cursor:pointer">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
         <div><div class="h-text" style="font-size:17px">Rauchfrei</div><div class="h-meta" style="font-size:13.5px">${meta}</div></div>
-        <button type="button" class="h-pill h-pill--outline" style="min-height:40px;padding:0 16px;font-size:15px;flex-shrink:0" onclick="event.stopPropagation(); startRauchfreiSos()" aria-label="Verlangen überstehen, drei Minuten">Verlangen</button>
+        <div style="display:flex;gap:8px;flex-shrink:0">
+          ${left > 0 ? '' : (() => { const held = isCounterHeldToday(g); return `<button type="button" class="h-pill${held ? '' : ' h-pill--outline'}" aria-pressed="${held}" style="min-height:40px;padding:0 14px;font-size:15px" onclick="event.stopPropagation(); tapVerzicht('${RAUCHFREI_ID}')" aria-label="${held ? 'Heute rauchfrei, abgehakt' : 'Heute rauchfrei abhaken'}">${held ? '✓ Heute' : 'Abhaken'}</button>`; })()}
+          <button type="button" class="h-pill h-pill--outline" style="min-height:40px;padding:0 14px;font-size:15px" onclick="event.stopPropagation(); startRauchfreiSos()" aria-label="Verlangen überstehen, drei Minuten">Verlangen</button>
+        </div>
       </div>
     </div>`;
     })() : '',
