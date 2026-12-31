@@ -494,10 +494,10 @@ body {
   background: var(--ink); color: var(--paper);
   font-size: 16px; font-weight: 500;
   cursor: pointer;
-  transition: transform 100ms ease-out, opacity 200ms ease-out;
+  transition: transform 300ms cubic-bezier(.34,1.56,.64,1), opacity 200ms ease-out;
 }
 .h-pill--outline { background: transparent; color: var(--ink); border: 1px solid var(--ink); }
-.h-pill:active { transform: scale(.96); }
+.h-pill:active { transform: scale(.94); transition-duration: 100ms; }
 .h-pill[disabled] { opacity: .4; cursor: default; }
 /* Gelber Schatten (Runde 5 Punkt 3) — nur für die eine Hauptaktion pro
    Screen (Starten, Ziel anlegen, Zur Sammlung, Ziel öffnen, ...). */
@@ -510,11 +510,11 @@ body {
   width: 56px; height: 56px; border-radius: 50% !important;
   background: transparent; border: 1px solid var(--ink); color: var(--ink);
   cursor: pointer;
-  transition: transform 100ms ease-out, opacity 200ms ease-out;
+  transition: transform 300ms cubic-bezier(.34,1.56,.64,1), opacity 200ms ease-out;
 }
 .h-circle-btn--sm { width: 44px; height: 44px; }
 .h-circle-btn--fill { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-.h-circle-btn:active { transform: scale(.96); }
+.h-circle-btn:active { transform: scale(.94); transition-duration: 100ms; }
 .h-circle-btn[disabled] { opacity: .35; cursor: default; }
 
 /* UX-Audit Block 3: Touch-Ziele mindestens 44×44px. Viele Pills/Kontur-
@@ -544,9 +544,9 @@ body {
   position: relative;
   width: 56px; flex-shrink: 0; align-self: stretch; background: none; border: none; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
-  transition: transform 100ms ease-out;
+  transition: transform 300ms cubic-bezier(.34,1.56,.64,1);
 }
-.h-goalrow-arrow:active, .h-task-cal:active { transform: scale(.9); }
+.h-goalrow-arrow:active, .h-task-cal:active { transform: scale(.88); transition-duration: 100ms; }
 .h-goalrow-arrow svg { width: 32px; height: 32px; }
 .h-row-body { flex: 1; min-width: 0; }
 .h-row-title { font-size: 17px; color: var(--ink); }
@@ -1290,7 +1290,8 @@ button[aria-pressed]:active { transform: scale(.96); }
   <div class="h-unlock-overlay" id="unlock-overlay" role="dialog" aria-modal="true" aria-label="Neues Abzeichen">
     <div id="unlock-character" style="margin-bottom:12px"></div>
     <div id="unlock-badge" class="h-unlock-badge-in"></div>
-    <div class="h-title" style="font-size:28px;margin:20px 0 6px" id="unlock-title">Neues Abzeichen</div>
+    <div class="h-title" style="font-size:28px;margin:20px 0 0" id="unlock-title">Neues Abzeichen</div>
+    <svg id="unlock-swash" class="h-pen-swash" data-gelb="glanz" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true" style="width:140px;height:12px;margin:2px auto 6px;display:block"><path class="h-pen-draw" d="M3 9C22 4 48 11 70 6.5S92 5 97 6" stroke="var(--yellow)" stroke-width="8" stroke-linecap="round" fill="none" opacity=".85"/></svg>
     <div class="h-meta" id="unlock-meta" style="margin-bottom:28px"></div>
     <button type="button" class="h-pill h-pill--shadow" data-gelb="aktion" id="unlock-next-btn" onclick="advanceUnlockQueue()">Zur Sammlung</button>
     <button type="button" class="h-pill h-pill--outline" style="margin-top:12px" onclick="replayUnlockCelebration()">Moment wiederholen</button>
@@ -4292,8 +4293,9 @@ function buildHeuteHeaderInfo() {
             <div class="h-num-xl" id="h-ring-count" style="font-size:16px">0/0</div>
           </div>
         </div>
-        <div style="min-width:0">
+        <div style="min-width:0;position:relative">
           <div class="h-text" style="font-weight:600;font-size:16px">Ziele</div>
+          ${penSwashSvg('h-glanz-swash', 'position:absolute;left:-4px;top:16px;width:54px;height:10px;display:none')}
         </div>
       </div>`;
     if (!_reducedMotion) {
@@ -4376,13 +4378,13 @@ function renderGoalRow(g, done, todayKey) {
   return `
     <div class="h-row" data-goal-id="${g.id}" style="padding:0;align-items:stretch;justify-content:space-between">
       <button type="button" class="h-goalrow-arrow" onclick="onGoalRowArrowTap(event,'${g.id}')" aria-label="„${escapeHtml(g.title)}“ abhaken">
-        ${done ? '' : `<svg class="h-goalrow-arrow-tile" viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="11" fill="var(--grid)" filter="url(#w1)"/></svg><svg class="h-arrow-open" viewBox="0 0 32 32" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="h-pen h-pen-draw" filter="url(#w3)" d="M4 17C10 15 17 18 26 16 M19 9.5C22 12 24.5 14 27 16 24.5 18 22 20 19.5 23"/></svg>`}
+        ${done ? '' : `<svg class="h-goalrow-arrow-tile" viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="11" fill="var(--grid)" filter="url(#w1)"/></svg><svg class="h-arrow-open" viewBox="0 0 32 32" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="h-pen h-pen-draw" filter="url(#w3)" d="${penJitter(PEN_ARROW_D, g.id, 0.9)}"/></svg>`}
       </button>
       <div onclick="onGoalRowBodyTap('${g.id}')" style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;padding:13px 16px 13px 0;cursor:pointer">
         <div style="flex:1;min-width:0">
           <div style="position:relative;display:inline-block;max-width:100%">
             <span class="h-text" ${done ? 'style="color:var(--faint)"' : ''}>${escapeHtml(g.title)}</span>
-            ${done ? `<svg class="h-strike-shaft" style="position:absolute;left:-3%;top:38%;width:106%;overflow:visible" viewBox="0 0 300 12" preserveAspectRatio="none" aria-hidden="true"><path class="h-pen h-pen-draw" d="M2 7C60 5 120 8 180 6S270 5 298 6M290 1L298 6L290 11" stroke-width="3"/></svg>` : ''}
+            ${done ? penStrikeSvg(g.id) : ''}
           </div>
           ${(() => { const wk = g.rhythm === 'zwei' || g.rhythm === 'drei' ? `${weekLogCount(g.id)} von ${weekNeed(g.rhythm)} diese Woche` : '';
             const t = [g.time || '', wk].filter(Boolean).join(' · ');
@@ -4539,12 +4541,12 @@ function renderHeuteTasks(force = false) {
     const links = calOpen ? taskCalLinks(task.t, at) : null;
     return `<div class="h-row" data-task-row="${i}" style="padding:0;align-items:stretch;justify-content:space-between">
       <button type="button" class="h-goalrow-arrow" onclick="toggleTask(${i})" aria-label="„${escapeHtml(task.t)}“ ${done ? 'wieder öffnen' : 'abhaken'}">
-        ${done ? '' : `<svg class="h-goalrow-arrow-tile" viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="11" fill="var(--grid)" filter="url(#w1)"/></svg><svg class="h-arrow-open" viewBox="0 0 32 32" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="h-pen h-pen-draw" filter="url(#w3)" d="M4 17C10 15 17 18 26 16 M19 9.5C22 12 24.5 14 27 16 24.5 18 22 20 19.5 23"/></svg>`}
+        ${done ? '' : `<svg class="h-goalrow-arrow-tile" viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="11" fill="var(--grid)" filter="url(#w1)"/></svg><svg class="h-arrow-open" viewBox="0 0 32 32" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="h-pen h-pen-draw" filter="url(#w3)" d="${penJitter(PEN_ARROW_D, 'eine-' + (task.t || i), 0.9)}"/></svg>`}
       </button>
       <button type="button" onclick="editTask(${i})" aria-label="„${escapeHtml(task.t)}“ bearbeiten" style="display:flex;flex-direction:column;align-items:flex-start;justify-content:center;flex:1;min-width:0;padding:13px 8px 13px 0;background:none;border:none;text-align:left;color:inherit;cursor:pointer">
         <div style="position:relative;display:inline-block;max-width:100%">
           <span class="h-text" ${done ? 'style="color:var(--faint)"' : ''}>${escapeHtml(task.t)}</span>
-          ${done ? `<svg class="h-strike-shaft" style="position:absolute;left:-3%;top:38%;width:106%;overflow:visible" viewBox="0 0 300 12" preserveAspectRatio="none" aria-hidden="true"><path class="h-pen h-pen-draw" d="M2 7C60 5 120 8 180 6S270 5 298 6M290 1L298 6L290 11" stroke-width="3"/></svg>` : ''}
+          ${done ? penStrikeSvg(task.t) : ''}
         </div>
         ${task.at && !done ? `<span class="h-meta" style="margin-top:2px">um ${escapeHtml(task.at)} Uhr</span>` : ''}
       </button>
@@ -4667,6 +4669,20 @@ function buildHeuteScreen() {
     const pct = total ? done / total : 0;
     animateRingTo(ring, circumference * (1 - pct));
     ringCount.textContent = `${done}/${total}`;
+  }
+  // Glanz: alle Ziele des Tages erledigt → gelber Schwung unter „Ziele“,
+  // gezogen nur im Moment des Erreichens, danach ruhig stehend.
+  const swash = document.getElementById('h-glanz-swash');
+  if (swash) {
+    const all = total > 0 && done === total;
+    const was = swash.style.display !== 'none';
+    swash.style.display = all ? '' : 'none';
+    let shown = '';
+    try { shown = sessionStorage.getItem('glanz_drawn') || ''; } catch (err) {}
+    if (all && !was && shown !== getLocalDateKey()) {
+      try { sessionStorage.setItem('glanz_drawn', getLocalDateKey()); } catch (err) {}
+      drawPenStroke(swash.querySelector('path'));
+    }
   }
   const sectionCountEl = document.getElementById('h-goal-section-count');
   if (sectionCountEl) sectionCountEl.textContent = String(total);
@@ -6108,6 +6124,8 @@ function renderUnlockCelebration() {
   document.getElementById('unlock-title').textContent = goal ? goal.title : 'Abzeichen';
   document.getElementById('unlock-meta').textContent = describeAchievementSentence(goal, u.tier);
   document.getElementById('unlock-character').innerHTML = renderUnlockCharacter();
+  const sw = document.querySelector('#unlock-swash path');
+  if (sw) { sw.setAttribute('d', penJitter('M3 9C22 4 48 11 70 6.5S92 5 97 6', (goal && goal.id) || 'x', 1.4)); sw.setAttribute('data-pen-delay', '300'); drawPenStroke(sw, 600); }
 }
 // Runde 5 Punkt 7.5: Titel sind Infinitiv ("10 Seiten lesen"), der
 // Freischalt-Screen feiert im Perfekt ("30 Tage gelesen."). Echte
@@ -6473,25 +6491,101 @@ let _wakeLock = null;
 // (Abhaken, Erscheinen, Auswahl) läuft kurz die Zeichen-Animation mit der
 // über getTotalLength() berechneten tatsächlichen Pfadlänge (nicht die
 // pathLength-Normalisierung, die browserabhängig unzuverlässig ist).
-function drawPenStroke(path, durationMs = 600) {
+// ══════════════ STIFT (31.12.2026) ══════════════
+// Jeder Strich ist ein Unikat: Form leicht variiert, aber pro Eintrag stabil
+// (Seed aus der ID, kein Flackern). Durchstreichen als Tinte: drei Stücke
+// mit abnehmender Dicke (setzt kräftig an, läuft dünn aus), eine blasse
+// zweite Linie daneben, Pfeilspitze zuletzt mit kurzem Nachfedern.
+// Alles zusammen in den 600 ms des Stifts. Ruhezustand immer vollständig.
+function penRng(seed) {
+  let h = 2166136261;
+  const str = String(seed || '');
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return () => { h += 0x6D2B79F5; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const PEN_ARROW_D = 'M4 17C10 15 17 18 26 16 M19 9.5C22 12 24.5 14 27 16 24.5 18 22 20 19.5 23';
+const PEN_ELLIPSE_D = 'M44 4C64 3 78 10 77 20S62 37 40 37 3 31 3 20 18 5 46 6';
+// Verschiebt alle Zahlen eines Pfads um bis zu ±amp (stabil pro Seed)
+function penJitter(d, seed, amp = 1) {
+  const r = penRng(seed);
+  return d.replace(/-?\d+(\.\d+)?/g, n => (parseFloat(n) + (r() - 0.5) * 2 * amp).toFixed(1));
+}
+function penStrikeSvg(seed, extra = '') {
+  const r = penRng(seed), j = a => (r() - 0.5) * 2 * a;
+  const y0 = 6 + j(1.1), yE = y0 + j(1.5);
+  const xE = 298 + r() * 7;                       // schießt etwas übers Wortende
+  const x1 = 92 + j(12), x2 = 196 + j(12);
+  const y1 = y0 + (yE - y0) * 0.33 + j(1.1), y2 = y0 + (yE - y0) * 0.66 + j(1.1);
+  const f = v => v.toFixed(1);
+  const seg = (xa, ya, xb, yb) => `M${f(xa)} ${f(ya)}C${f(xa + (xb - xa) * 0.35)} ${f(ya + j(1.4))} ${f(xa + (xb - xa) * 0.7)} ${f(yb + j(1.4))} ${f(xb)} ${f(yb)}`;
+  const hx = xE - 11 - r() * 4, hs = 5.2 + r() * 1.2;
+  const head = `M${f(hx)} ${f(yE - hs + j(0.6))}L${f(xE)} ${f(yE)}L${f(hx + j(1))} ${f(yE + hs + j(0.6))}`;
+  const ghost = `M${f(6 + r() * 6)} ${f(y0 + 1.8)}C${f(x1)} ${f(y1 + 2.4)} ${f(x2)} ${f(y2 + 1.2)} ${f(xE - 14)} ${f(yE + 1.9)}`;
+  return `<svg class="h-strike-shaft" style="position:absolute;left:-3%;top:38%;width:106%;overflow:visible" viewBox="0 0 300 12" preserveAspectRatio="none" aria-hidden="true"${extra}>`
+    + `<path class="h-pen h-pen-draw" d="${ghost}" stroke-width="1" opacity=".4" data-pen-delay="80" data-pen-dur="470"/>`
+    + `<path class="h-pen h-pen-draw" d="${seg(2, y0, x1, y1)}" stroke-width="3.2" data-pen-dur="170"/>`
+    + `<path class="h-pen h-pen-draw" d="${seg(x1, y1, x2, y2)}" stroke-width="2.6" data-pen-delay="170" data-pen-dur="180"/>`
+    + `<path class="h-pen h-pen-draw" d="${seg(x2, y2, xE, yE)}" stroke-width="1.9" data-pen-delay="350" data-pen-dur="140"/>`
+    + `<path class="h-pen h-pen-draw h-pen-head" d="${head}" stroke-width="2.2" stroke-linejoin="round" data-pen-delay="490" data-pen-dur="110" data-pen-tick="1"/>`
+    + `</svg>`;
+}
+function drawPenStroke(path, durationMs) {
   if (!path || typeof path.getTotalLength !== 'function') return;
   if (_reducedMotion) { path.style.strokeDasharray = ''; path.style.strokeDashoffset = ''; return; }
   let len;
   try { len = path.getTotalLength(); } catch (err) { return; }
   if (!len) return;
+  const dur = durationMs || parseInt(path.getAttribute('data-pen-dur') || '600', 10);
+  const delay = parseInt(path.getAttribute('data-pen-delay') || '0', 10);
   path.style.transition = 'none';
   path.style.strokeDasharray = String(len);
   path.style.strokeDashoffset = String(len);
   path.getBoundingClientRect();
-  path.style.transition = `stroke-dashoffset ${durationMs}ms cubic-bezier(.65,0,.35,1)`;
-  path.style.strokeDashoffset = '0';
+  const start = () => {
+    path.style.transition = `stroke-dashoffset ${dur}ms ${delay ? 'cubic-bezier(.3,.6,.4,1)' : 'cubic-bezier(.65,0,.35,1)'}`;
+    path.style.strokeDashoffset = '0';
+  };
+  if (delay) setTimeout(start, delay); else start();
   const onDone = () => {
     path.style.transition = '';
     path.style.strokeDasharray = '';
     path.style.strokeDashoffset = '';
     path.removeEventListener('transitionend', onDone);
+    // Pfeilspitze federt kurz nach (150 ms, nur transform, Web Animations statt CSS-Regel)
+    if (path.getAttribute('data-pen-tick') && path.animate) {
+      path.style.transformBox = 'fill-box'; path.style.transformOrigin = '100% 50%';
+      path.animate([{ transform: 'scale(.7)' }, { transform: 'scale(1.18)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 150, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    }
   };
   path.addEventListener('transitionend', onDone);
+  // Sicherheitsnetz: Ruhezustand wird immer erreicht
+  setTimeout(() => { if (path.style.strokeDasharray) onDone(); }, delay + dur + 200);
+}
+// Kringel um die Auswahl (Segmente): pro Knopf eigene Form, beim Auswählen
+// gezogen. Läuft über Delegation, damit alle Segment-Listen es bekommen.
+function penPrepareEllipses(root = document) {
+  root.querySelectorAll('.h-seg-ellipse path:not([data-pj])').forEach(pth => {
+    const btn = pth.closest('.h-seg-btn');
+    pth.setAttribute('d', penJitter(PEN_ELLIPSE_D, (btn && (btn.id || btn.textContent)) || 'x', 1.6));
+    pth.setAttribute('data-pj', '1');
+  });
+}
+document.addEventListener('click', e => {
+  const btn = e.target.closest && e.target.closest('.h-seg-btn');
+  if (!btn) return;
+  setTimeout(() => {
+    penPrepareEllipses(btn.parentElement || document);
+    if (btn.classList.contains('active')) drawPenStroke(btn.querySelector('.h-seg-ellipse path'), 600);
+  }, 0);
+});
+if ('MutationObserver' in window) {
+  let _penMoT = null;
+  new MutationObserver(() => { clearTimeout(_penMoT); _penMoT = setTimeout(() => penPrepareEllipses(), 80); })
+    .observe(document.documentElement, { childList: true, subtree: true });
+}
+// Glanz: gelber Pinselschwung, einmal gezogen (alle Ziele des Tages, Abzeichen)
+function penSwashSvg(id, style = '') {
+  return `<svg id="${id}" class="h-pen-swash" data-gelb="glanz" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true" style="${style}"><path class="h-pen-draw" d="M3 9C22 4 48 11 70 6.5S92 5 97 6" stroke="var(--yellow)" stroke-width="8" stroke-linecap="round" fill="none" opacity=".85" data-pen-dur="600"/></svg>`;
 }
 // Zeichnet alle .h-pen-draw-Elemente innerhalb eines frisch gerenderten
 // Containers nach (Pfeil/Durchstreichen in neu eingefügten Zeilen, Ellipse
@@ -6502,6 +6596,7 @@ function drawPenStrokesIn(container) {
   if (!container) return;
   container.querySelectorAll('.h-pen-draw').forEach(el => {
     const tag = el.tagName;
+    if (tag === 'svg' && el.querySelector('[data-pen-dur]')) { el.querySelectorAll('path').forEach(pth => drawPenStroke(pth)); return; }
     const path = (tag === 'path' || tag === 'circle') ? el : el.querySelector('path, circle');
     drawPenStroke(path);
   });
@@ -6888,8 +6983,10 @@ async function finishPlayerExercise() {
   // Akkord, danach erst Fertig/Nochmal.
   const strike = document.getElementById('player-title-strike');
   if (strike) {
-    strike.style.display = 'block';
-    drawPenStroke(strike.querySelector('path'));
+    const fresh = document.createElement('div');
+    fresh.innerHTML = penStrikeSvg(document.getElementById('player-exercise-title').textContent, ' id="player-title-strike"');
+    strike.replaceWith(fresh.firstChild);
+    drawPenStrokesIn(document.getElementById('player-title-strike').parentElement);
   }
   await new Promise(r => setTimeout(r, _reducedMotion ? 0 : 650));
 
@@ -9655,7 +9752,7 @@ function buildHomeSuppList() {
     row.className = 'h-row';
     row.style.cssText = 'padding:0;align-items:stretch';
     row.innerHTML = `
-      <button type="button" class="h-goalrow-arrow" aria-label="„${escapeHtml(s.title)}“ abhaken">${isDone ? '' : `<svg class="h-goalrow-arrow-tile" viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="11" fill="var(--grid)" filter="url(#w1)"/></svg><svg class="h-arrow-open" viewBox="0 0 32 32" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="h-pen h-pen-draw" filter="url(#w3)" d="M4 17C10 15 17 18 26 16 M19 9.5C22 12 24.5 14 27 16 24.5 18 22 20 19.5 23"/></svg>`}</button>
+      <button type="button" class="h-goalrow-arrow" aria-label="„${escapeHtml(s.title)}“ abhaken">${isDone ? '' : `<svg class="h-goalrow-arrow-tile" viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="11" fill="var(--grid)" filter="url(#w1)"/></svg><svg class="h-arrow-open" viewBox="0 0 32 32" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="h-pen h-pen-draw" filter="url(#w3)" d="${penJitter(PEN_ARROW_D, s.id || s.title, 0.9)}"/></svg>`}</button>
       <div class="h-row-body" style="padding:13px 16px 13px 0;cursor:pointer">
         <div class="h-row-title" ${isDone ? 'style="color:var(--faint)"' : ''}>${escapeHtml(s.title)}${s.dose ? ' — ' + escapeHtml(s.dose) : ''}</div>
         <div class="h-row-meta">${escapeHtml(mechanism.split('.')[0])}.</div>
