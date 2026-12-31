@@ -5107,7 +5107,7 @@ function renderHeuteModuleList() {
   // Mein Tag: Fasten nur bei laufendem Timer (oder immer/nie), Wasser und
   // Supplemente lassen sich ausblenden. Wasser hat den Glas-Knopf direkt in
   // der Zeile, die Zeile selbst öffnet weiter das Sheet.
-  el.innerHTML = [
+  const parts = [
     mods.fasten ? `
     <div class="h-row" onclick="openFastenSheet()" style="display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:14px 0;border-bottom:1px solid var(--line);cursor:pointer">
       <div style="display:flex;align-items:flex-end;justify-content:space-between">
@@ -5168,7 +5168,11 @@ function renderHeuteModuleList() {
       ${renderBar(suppPct, 'h-bar--row')}
     </div>
 ` : '',
-  ].join('');
+  ];
+  // Rauchfrei steht bis 14 Tage nach dem Rauchstopp ganz oben (SOS schnell erreichbar)
+  const rfIdx = parts.findIndex(x => x.includes('openRauchfreiSheet()'));
+  if (rfIdx > 0 && rauchfreiTop()) parts.unshift(parts.splice(rfIdx, 1)[0]);
+  el.innerHTML = parts.join('');
   const listSec = document.querySelector('.h-section[data-section-key="home:heute-noch"]');
   if (listSec) listSec.style.display = (mods.fasten || mods.wasser || mods.supp || mods.schlaf || mods.rauchfrei || TALLY_MODULES.some(t => mods[t.key])) ? '' : 'none';
   renderNextUp();
@@ -5287,6 +5291,7 @@ function getRauchfreiLog() {
   try { const a = JSON.parse(storageGet('rauchfrei_log') || '[]'); return Array.isArray(a) ? a : []; } catch (err) { return []; }
 }
 function rauchfreiNotSmoked(g) { return computeCounterDays(g) * ((g.smoke && g.smoke.perDay) || 10); }
+function rauchfreiTop() { const g = getRauchfrei(); return !!g && rauchfreiDaysLeft(g) > -14; }
 function rauchfreiNextMilestone(days) { return RAUCHFREI_MEILENSTEINE.find(m => m > days) || null; }
 function rauchfreiTopSituations() {
   const counts = {};

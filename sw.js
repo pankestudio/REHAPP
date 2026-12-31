@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rehapp-2026-12-24-longevity';
+const CACHE_NAME = 'rehapp-2026-12-31-rauchfrei-oben';
 const ASSETS_REQUIRED = ['./', './index.html', './manifest.webmanifest'];
 const ASSETS_OPTIONAL = [
   './icons/icon-192.png',
