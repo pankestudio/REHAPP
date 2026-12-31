@@ -3350,6 +3350,7 @@ function toggleItemDone(id) {
     if (navigator.vibrate) navigator.vibrate(20);
   }
   storageSet('content_done_' + dateKey, JSON.stringify([...done]));
+  if (document.getElementById('h-info-xp-today')) setTimeout(buildHeuteHeaderInfo, 0);
   return done.has(id);
 }
 
@@ -4162,7 +4163,10 @@ function computeHeuteCounters() {
 // XP werden rein aus den Logs berechnet (keine Level, keine Missionen) —
 // unabhängig vom alten awardXP()/xp_total-System (XP-Tab, Trophäen, Chip
 // bleiben unverändert bestehen, das hier ist nur für den Heute-Kopf).
-const XP_RULES = { ziel: 10, routine: 20, gelegenheit: 10, checkin: 10, aufgabe: 10, eine: 25 };
+const XP_RULES = { ziel: 10, routine: 20, gelegenheit: 10, checkin: 10, aufgabe: 10, eine: 25, wasser: 15 };
+// Ab diesem Tag zählen Wasser, Supplemente und einzelne Übungen im Heute-Kopf mit
+// (vorher steckten sie im alten xp_total und damit schon im Sockel xp_legacy_total).
+const XP_EXTRA_SEIT = '2026-12-01';
 // Ab diesem Tag gibt es statt „Drei für heute“ nur noch „Das Eine für heute“ (+25 XP)
 const EINE_SEIT = '2026-12-31';
 // Einmalig den alten V3-XP-Stand (xp_total, Level/Missionen-System) als
@@ -4198,6 +4202,48 @@ function computeHeuteHeaderXP() {
     total += n;
     if (k === 'tasks_' + todayKey) today += n;
   }
+  // Zähler (Liegestütze, Schritte, Außer Atem): Tagesziel erreicht → +xp des Zählers.
+  // Wasser: Tagesziel erreicht → +15. Supplemente und einzelne Übungen: ihre XP
+  // (aus den Tages-Markern des alten awardXP, ab XP_EXTRA_SEIT). 31.12.: vorher
+  // tauchten diese drei im Heute-Kopf gar nicht auf.
+  const waterDays = new Set();
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k) continue;
+    let m = k.match(/^tally_([a-z]+)_(\d{4}-\d{2}-\d{2})$/);
+    if (m) {
+      const t = TALLY_MODULES.find(x => x.key === m[1]);
+      if (t && getTally(t.key, m[2]) >= getTallyTarget(t.key)) { total += t.xp; if (m[2] === todayKey) today += t.xp; }
+      continue;
+    }
+    m = k.match(/^water(?:6|_extra)_(.+)$/);
+    if (m) { waterDays.add(m[1]); continue; }
+    // Abgehakte Supplemente (content_done_JJJJ-MM-TT), Abhaken zurücknehmen zählt nicht
+    m = k.match(/^content_done_(\d{4}-\d{2}-\d{2})$/);
+    if (m && m[1] >= XP_EXTRA_SEIT) {
+      let ids = [];
+      try { ids = JSON.parse(storageGet(k) || '[]'); } catch (err) {}
+      (Array.isArray(ids) ? ids : []).forEach(id => {
+        const it = _contentCache.find(x => x.id === id);
+        const n = it ? (it.xp || 5) : 0;
+        total += n; if (m[1] === todayKey) today += n;
+      });
+      continue;
+    }
+    // Einzelne Übungen außerhalb von Routinen
+    m = k.match(/^xp_award_day_(\d{4}-\d{2}-\d{2})_exercise_(.+)$/);
+    if (m && m[1] >= XP_EXTRA_SEIT && storageGet(k) === '1') {
+      const it = _contentCache.find(x => x.id === m[2]);
+      const n = it ? (it.xp || 10) : 0;
+      total += n; if (m[1] === todayKey) today += n;
+    }
+  }
+  const waterTarget = getWaterTarget(), todayStr = new Date().toDateString();
+  waterDays.forEach(ds => {
+    const d = new Date(ds);
+    if (isNaN(d) || getLocalDateKey(d) < XP_EXTRA_SEIT || getWaterLiters(ds) < waterTarget) return;
+    total += XP_RULES.wasser; if (ds === todayStr) today += XP_RULES.wasser;
+  });
   // Rauchfrei: jedes überstandene Verlangen
   getRauchfreiLog().forEach(e => {
     if (!e.done) return;
@@ -4830,7 +4876,10 @@ function getWaterLiters(dateStr = new Date().toDateString()) {
 function addWaterLiters(delta) {
   const key = 'water_extra_' + new Date().toDateString();
   const cur = parseFloat(storageGet(key) || '0') || 0;
+  const before = getWaterLiters();
   storageSet(key, String(Math.round((cur + delta) * 10) / 10));
+  const tgt = getWaterTarget();
+  if (before < tgt && getWaterLiters() >= tgt) toast(`Wasserziel geschafft · +${XP_RULES.wasser} XP`);
   updateWaterHome();
   renderHeuteModuleList();
 }
@@ -4860,9 +4909,12 @@ function addTally(key, delta) {
 }
 function logTally(key) {
   const d = getTallyDef(key);
+  const before = getTally(key);
   const v = addTally(key, d.step);
   if (navigator.vibrate) navigator.vibrate(15);
-  toast(`${d.title} · ${fmtCount(v)} / ${fmtCount(getTallyTarget(key))}`, {
+  const tgt = getTallyTarget(key);
+  const reached = before < tgt && v >= tgt;
+  toast(`${d.title} · ${fmtCount(v)} / ${fmtCount(tgt)}${reached ? ` · geschafft, +${d.xp} XP` : ''}`, {
     duration: 5000,
     action: { label: 'Rückgängig', onClick: () => { const w = addTally(key, -d.step); toast(`${d.title} · ${fmtCount(w)}`); } },
   });
@@ -5092,6 +5144,7 @@ function onNextUpLater() {
 }
 
 function renderHeuteModuleList() {
+  if (document.getElementById('h-info-xp-today')) setTimeout(buildHeuteHeaderInfo, 0);
   const el = document.getElementById('h-module-list');
   if (!el) return;
   const fastenLabel = document.getElementById('timer-mode-label');
