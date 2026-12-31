@@ -880,7 +880,7 @@ button[aria-pressed]:active { transform: scale(.96); }
     </section>
 
     <div id="h-backup-notice"></div>
-    <div class="h-section" data-section-key="home:drei" style="margin-top:0;border-top:none;padding-top:0"><div class="h-section-row" onclick="toggleSection('home:drei')"><div class="h-section-title" style="font-size:28px">Drei für heute</div><div class="h-section-count" id="h-tasks-count"></div><button type="button" class="h-section-chevron" aria-expanded="true" aria-label="Ein-/ausklappen"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg></button></div><div class="h-section-body"><div>
+    <div class="h-section" data-section-key="home:drei" style="margin-top:0;border-top:none;padding-top:0"><div class="h-section-row" onclick="toggleSection('home:drei')"><div class="h-section-title" style="font-size:28px">Das Eine für heute</div><div class="h-section-count" id="h-tasks-count"></div><button type="button" class="h-section-chevron" aria-expanded="true" aria-label="Ein-/ausklappen"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg></button></div><div class="h-section-body"><div>
     </div></div></div>
     <div class="h-list" id="h-tasks-list" style="margin-top:4px"></div>
 
@@ -4161,7 +4161,9 @@ function computeHeuteCounters() {
 // XP werden rein aus den Logs berechnet (keine Level, keine Missionen) —
 // unabhängig vom alten awardXP()/xp_total-System (XP-Tab, Trophäen, Chip
 // bleiben unverändert bestehen, das hier ist nur für den Heute-Kopf).
-const XP_RULES = { ziel: 10, routine: 20, gelegenheit: 10, checkin: 10, aufgabe: 10 };
+const XP_RULES = { ziel: 10, routine: 20, gelegenheit: 10, checkin: 10, aufgabe: 10, eine: 25 };
+// Ab diesem Tag gibt es statt „Drei für heute“ nur noch „Das Eine für heute“ (+25 XP)
+const EINE_SEIT = '2026-12-31';
 // Einmalig den alten V3-XP-Stand (xp_total, Level/Missionen-System) als
 // Sockel übernehmen, damit "gesamt" im neuen Heute-Kopf nicht bei 0 beginnt.
 function migrateXpLegacyTotal() {
@@ -4184,11 +4186,14 @@ function computeHeuteHeaderXP() {
     total += amount;
     if (log.date === todayKey) today += amount;
   });
-  // Drei für heute: +10 je erledigter Aufgabe, gespeichert pro Tag (tasks_JJJJ-MM-TT).
+  // Drei für heute (bis 2026): +10 je erledigter Aufgabe; ab EINE_SEIT das Eine: +25.
+  // Gespeichert pro Tag (tasks_JJJJ-MM-TT).
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
     if (!k || !k.startsWith('tasks_')) continue;
-    const n = getTasks(k.slice(6)).filter(t => t.t && t.done).length * XP_RULES.aufgabe;
+    const dk = k.slice(6);
+    const doneCount = getTasks(dk).filter(t => t.t && t.done).length;
+    const n = dk >= EINE_SEIT ? Math.min(1, doneCount) * XP_RULES.eine : doneCount * XP_RULES.aufgabe;
     total += n;
     if (k === 'tasks_' + todayKey) today += n;
   }
@@ -4466,37 +4471,41 @@ function saveTasks(tasks, dateKey = getLocalDateKey()) {
   if (tasks.every(t => !t.t)) storageRemove('tasks_' + dateKey);
   else storageSet('tasks_' + dateKey, JSON.stringify(tasks));
 }
-// Am Ende der Abendroutine: die drei Aufgaben für morgen festlegen. Sie
-// stehen am nächsten Tag automatisch in "Drei für heute". Nach Mitternacht
-// (bis 5 Uhr) gilt der laufende Tag als "morgen".
-function planDateKey() {
-  const d = new Date();
-  if (d.getHours() >= 5) d.setDate(d.getDate() + 1);
-  return getLocalDateKey(d);
-}
-function renderTomorrowTasks() {
+// Das Eine für heute (31.12.2026): Statt drei Aufgaben eine wichtigste, die
+// man sich morgens vornimmt. Gespeichert bleibt das Format tasks_JJJJ-MM-TT
+// (alte Tage mit drei Aufgaben zählen weiter). Angezeigt wird die erste
+// gefüllte Zeile des Tages, sonst Zeile 1. Gesetzt wird es in Heute oder am
+// Ende der Morgenroutine; morgens erinnert eine Push-Nachricht (push-check).
+function eineIndex(tasks = getTasks()) { const i = tasks.findIndex(t => t.t); return i >= 0 ? i : 0; }
+function renderEineAfter() {
   const box = document.getElementById('player-after');
   if (!box || !getHeuteModules().drei) return;
-  const tasks = getTasks(planDateKey());
+  const tasks = getTasks(), i = eineIndex(tasks);
   box.innerHTML = `<div style="text-align:left">
-    <div class="h-text" style="font-weight:600;margin-bottom:2px">Drei für morgen</div>
-    <div class="h-meta" style="margin-bottom:6px">Stehen morgen früh in Heute.</div>
-    ${tasks.map((t, i) => `<div class="h-row" style="padding:4px 0;cursor:text">
-      <div class="h-goalrow-arrow" aria-hidden="true" style="color:var(--faint);font-size:15px">${i + 1}</div>
-      <input type="text" class="h-task-input" value="${escapeHtml(t.t)}" placeholder="${i ? 'Noch etwas?' : 'Was steht morgen an?'}" aria-label="Aufgabe ${i + 1} für morgen" maxlength="80" enterkeyhint="${i < 2 ? 'next' : 'done'}"
-        onchange="setTomorrowTask(${i}, this.value)" onkeydown="if (event.key === 'Enter') { event.preventDefault(); const n = this.closest('.h-row').nextElementSibling; const ni = n && n.querySelector('input'); if (ni) ni.focus(); else this.blur(); }"
-        style="flex:1;min-width:0;min-height:44px;border:none;border-bottom:1px dashed var(--line);background:transparent;color:var(--ink);font-size:17px;padding:0 16px 0 0;border-radius:0">
-    </div>`).join('')}
+    <label class="h-text" for="eine-after-input" style="font-weight:600;display:block;margin-bottom:2px">Das Eine für heute</label>
+    <div class="h-meta" style="margin-bottom:6px">Was ist heute das Wichtigste? Steht dann oben in Heute.</div>
+    <input type="text" id="eine-after-input" class="h-task-input" value="${escapeHtml(tasks[i].t)}" placeholder="Das Wichtigste heute" maxlength="80" enterkeyhint="done"
+      onchange="setEine(this.value)" onkeydown="if (event.key === 'Enter') { event.preventDefault(); this.blur(); }"
+      style="width:100%;min-height:44px;border:none;border-bottom:1px dashed var(--line);background:transparent;color:var(--ink);font-size:17px;padding:0;border-radius:0">
   </div>`;
   box.style.display = 'block';
 }
-function setTomorrowTask(i, value) {
-  const key = planDateKey();
-  const tasks = getTasks(key);
+function setEine(value) {
+  const tasks = getTasks(), i = eineIndex(tasks);
   const v = value.trim();
   if (v === tasks[i].t) return;
-  tasks[i] = { t: v, done: false, at: v ? tasks[i].at : '' };
-  saveTasks(tasks, key);
+  tasks[i] = { t: v, done: v ? tasks[i].done : false, at: v ? tasks[i].at : '' };
+  saveTasks(tasks);
+  if (v) syncPushMorning();
+}
+function focusEine() {
+  showPage('pg-home');
+  setTimeout(() => {
+    const tasks = getTasks();
+    if (tasks[eineIndex(tasks)].t) return;
+    const inp = document.querySelector('#h-tasks-list input[data-task]');
+    if (inp) { inp.scrollIntoView({ block: 'center' }); inp.focus(); }
+  }, 150);
 }
 function renderHeuteTasks(force = false) {
   const list = document.getElementById('h-tasks-list');
@@ -4511,16 +4520,15 @@ function renderHeuteTasks(force = false) {
   setFirstSection(document.querySelector('.h-section[data-section-key="home:ziele"]'), !on);
   if (!on) return;
   const tasks = getTasks();
-  const filled = tasks.filter(t => t.t);
+  const ei = eineIndex(tasks);
   const countEl = document.getElementById('h-tasks-count');
-  if (countEl) countEl.textContent = filled.length ? `${filled.filter(t => t.done).length}/${filled.length}` : '';
-  const firstEmpty = tasks.findIndex(t => !t.t);
+  if (countEl) countEl.textContent = tasks[ei].t && tasks[ei].done ? '1/1' : '';
   list.innerHTML = tasks.map((task, i) => {
+    if (i !== ei) return '';
     if (!task.t || _taskEditIdx === i) {
-      const ph = i === firstEmpty && !filled.length ? 'Was steht heute an?' : 'Noch etwas?';
       return `<div class="h-row" style="padding:4px 0;cursor:text">
-        <div class="h-goalrow-arrow" aria-hidden="true" style="color:var(--faint);font-size:15px">${i + 1}</div>
-        <input type="text" class="h-task-input" data-task="${i}" value="${escapeHtml(task.t)}" placeholder="${ph}" aria-label="Aufgabe ${i + 1}" maxlength="80" enterkeyhint="done"
+        <div class="h-goalrow-arrow" aria-hidden="true"></div>
+        <input type="text" class="h-task-input" data-task="${i}" value="${escapeHtml(task.t)}" placeholder="Was ist heute das Wichtigste?" aria-label="Das Eine für heute" maxlength="80" enterkeyhint="done"
           onkeydown="onTaskKey(event, ${i})" onblur="commitTask(${i}, this.value)"
           style="flex:1;min-width:0;min-height:44px;border:none;border-bottom:1px dashed var(--line);background:transparent;color:var(--ink);font-size:17px;padding:0 16px 0 0;border-radius:0">
       </div>`;
@@ -4568,7 +4576,7 @@ function onTaskKey(e, i) {
 function commitTask(i, value) {
   const tasks = getTasks();
   const v = value.trim();
-  if (v !== tasks[i].t) { tasks[i] = { t: v, done: v ? tasks[i].done : false, at: v ? tasks[i].at : '' }; saveTasks(tasks); }
+  if (v !== tasks[i].t) { tasks[i] = { t: v, done: v ? tasks[i].done : false, at: v ? tasks[i].at : '' }; saveTasks(tasks); if (v) syncPushMorning(); }
   _taskEditIdx = null;
   // nach dem Tippen direkt zur nächsten leeren Zeile springen
   setTimeout(() => { renderHeuteTasks(true); buildHeuteHeaderInfo(); }, 0);
@@ -5347,7 +5355,7 @@ function renderRauchfreiSheet() {
       <div class="h-meta" style="margin-bottom:20px">Rauchstopp am ${rauchfreiDateLabel(g.since)}</div>
       <div class="h-meta" style="margin-bottom:6px">Vorbereitung heute</div>
       <div class="h-text" style="margin-bottom:12px">${escapeHtml(prep)}</div>
-      <button type="button" class="h-pill h-pill--outline" style="${pill};margin-bottom:24px" onclick="rauchfreiPrepToTasks()">In „Drei für heute“ übernehmen</button>` : `
+      <button type="button" class="h-pill h-pill--outline" style="${pill};margin-bottom:24px" onclick="rauchfreiPrepToTasks()">Als das Eine für heute übernehmen</button>` : `
       <div class="h-title" style="font-size:56px;margin:8px 0 0">Tag ${days}</div>
       <div class="h-meta" style="margin-bottom:20px">${fmtCount(days * perDay)} Selbstgedrehte nicht geraucht${next ? ` · nächster Meilenstein: ${next} ${next === 1 ? 'Tag' : 'Tage'}` : ''}</div>`}
     <button type="button" class="h-pill h-pill--shadow" data-gelb="ueberwindung" style="width:100%;margin-bottom:8px" onclick="closeRauchfreiSheet(); startRauchfreiSos()">Verlangen überstehen · 3 Min</button>
@@ -5387,14 +5395,12 @@ function rauchfreiPrepToTasks() {
   const g = getRauchfrei();
   const prep = g && rauchfreiPrep(rauchfreiDaysLeft(g));
   if (!prep) return;
-  const tasks = getTasks();
-  if (tasks.some(t => t.t === prep)) { toast('Steht schon in „Drei für heute“'); return; }
-  const i = tasks.findIndex(t => !t.t);
-  if (i < 0) { toast('„Drei für heute“ ist schon voll'); return; }
-  tasks[i] = { t: prep, done: false, at: '' };
-  saveTasks(tasks);
+  const tasks = getTasks(), i = eineIndex(tasks);
+  if (tasks[i].t === prep) { toast('Ist schon das Eine für heute'); return; }
+  if (tasks[i].t) { toast('Das Eine für heute steht schon'); return; }
+  setEine(prep);
   buildHeuteScreen();
-  toast('In „Drei für heute“ übernommen');
+  toast('Als das Eine für heute übernommen');
 }
 
 function openWasserSheet() { buildWater(); document.getElementById('wasser-sheet-overlay').classList.add('open'); }
@@ -6905,7 +6911,7 @@ async function finishPlayerExercise() {
   document.getElementById('player-done-btn').textContent = seq ? (seq.routineGoalId ? 'Routine beenden' : 'Übung beenden') : 'Zur Sammlung';
   document.getElementById('player-done-btns').style.display = 'flex';
   if (seq && seq.after) renderPlayerAfter(seq.after);
-  if (seq && seq.routineGoalId === 'goal-abendroutine') renderTomorrowTasks();
+  if (seq && seq.routineGoalId === 'goal-from-morning') renderEineAfter();
 }
 
 function closePlayerDone() {
@@ -8146,7 +8152,7 @@ function renderMeinTagSettings() {
       ${getRauchfrei() ? `<div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Rauchfrei</div><div class="h-row-meta">Rauchstopp-Tag, Verlangen überstehen, Auslöser</div></div>${sw('heute_rauchfrei', storageGet('heute_rauchfrei') !== '0', 'Rauchfrei in Heute zeigen')}</div>` : ''}
       ${TALLY_MODULES.map(t => `<div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">${t.title}</div><div class="h-row-meta">${fmtCount(getTallyTarget(t.key))} am Tag, ${t.hint ? t.hint : `in ${fmtCount(t.step)}er-Schritten`}</div></div>${sw('heute_' + t.key, mods[t.key], t.title + ' in Heute zeigen')}</div>`).join('')}
       <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Supplemente</div><div class="h-row-meta">Während des 100-h-Fastens ausgeblendet</div></div>${sw('heute_supp', storageGet('heute_supp') !== '0', 'Supplemente in Heute zeigen')}</div>
-      <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Drei für heute</div><div class="h-row-meta">Drei eigene Aufgaben pro Tag, je +10 XP</div></div>${sw('heute_drei', mods.drei, 'Drei für heute zeigen')}</div>
+      <div class="h-row" style="cursor:default"><div class="h-row-body"><div class="h-row-title">Das Eine für heute</div><div class="h-row-meta">Die wichtigste Aufgabe des Tages, +25 XP</div></div>${sw('heute_drei', mods.drei, 'Das Eine für heute zeigen')}</div>
       ${isFastingActive() ? '' : `<div class="h-row" onclick="openFastenSheet()"><div class="h-row-body"><div class="h-row-title">Fasten starten</div><div class="h-row-meta">16:8 oder 100 h</div></div><div class="h-row-chevron">›</div></div>`}
     </div>
     <div class="h-meta" style="margin:20px 0 2px">Wasser</div>
@@ -9034,6 +9040,11 @@ function buildReminderList() {
       <div class="h-row-body"><div class="h-row-title">Benachrichtigungen</div><div class="h-row-meta">Fasten-Meilensteine · Berechtigung ${notificationPermissionLabel()}</div></div>
       ${pushSupported ? `<button type="button" class="h-switch${pushActive ? ' on' : ''}" onclick="togglePushReminder()" aria-label="Benachrichtigungen"></button>` : ''}
     </div>`;
+  html += pushSupported ? `
+    <div class="h-row" style="cursor:default">
+      <div class="h-row-body"><div class="h-row-title">Morgens ans Eine erinnern</div><div class="h-row-meta">Um ${escapeHtml(morningReminderTime())} (Zeit der Morgenroutine), auf diesem Gerät</div></div>
+      <button type="button" class="h-switch${storageGet('push_morning') === '1' && pushActive ? ' on' : ''}" onclick="toggleMorningReminder()" aria-label="Morgens ans Eine erinnern"></button>
+    </div>` : '';
   html += goalsWithTime.length ? goalsWithTime.map(g => `
     <div class="h-row" style="cursor:default">
       <div class="h-row-body"><div class="h-row-title">${escapeHtml(g.title)}</div><div class="h-row-meta">${escapeHtml(g.time)}</div></div>
@@ -10195,6 +10206,10 @@ function registerServiceWorker() {
   // unkontrollierte Tab wird sofort geclaimt) — ein ungefragter Reload genau
   // dann würde Erststart-Seeding mittenrein unterbrechen/doppelt anstoßen.
   let _swUserRequestedReload = false;
+  // Tipp auf eine Benachrichtigung bei offener App (sw.js notificationclick)
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data && e.data.type === 'OPEN_URL' && String(e.data.url).includes('#eine')) focusEine();
+  });
   navigator.serviceWorker.register('./sw.js').then(reg => {
     installMode = 'pwa';
     updateInstallStatus();
@@ -10502,6 +10517,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await migrateLongevityPaketAV1();
   await migrateLongevityPaketCV1();
   updateVorsorgeBadge();
+  syncPushMorning(); // Zeit der Morgenroutine und Stand des Einen an den Server
   storageSet('theme_auto_default', computeThemeAutoDefault());
   applyTheme(false);
   renderThemeSettings();
@@ -10666,6 +10682,11 @@ function stopDraftAutosave() {
 
 function handleHashRoute() {
   const hash = window.location.hash.replace(/^#/, '');
+  if (hash === 'eine') {
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (err) {}
+    focusEine();
+    return;
+  }
   const parts = hash.split('/');
 
   if (parts.length === 2 && EDITOR_ROUTES[parts[0]]) {
@@ -11111,6 +11132,31 @@ function syncPushTimer() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ deviceId: getPushDeviceId(), timerStart: timerStart || null, timerMode }),
   }).catch(() => {});
+}
+
+// Morgen-Erinnerung an das Eine, pro Gerät (push_morning, nicht im Abgleich).
+// Zeit = Morgenroutine, sonst 08:00. Der Server erinnert nicht, wenn das
+// Eine heute schon gesetzt ist (eineDate).
+function morningReminderTime() { const g = getGoal('goal-from-morning'); return (g && !g.archived && g.time) || '08:00'; }
+function syncPushMorning() {
+  if (window.REHAPP_DEMO || !storageGet('push_subscription')) return;
+  let tz = 'Europe/Berlin';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (err) {}
+  const tasks = getTasks();
+  const body = { deviceId: getPushDeviceId(), morning: storageGet('push_morning') === '1' ? { time: morningReminderTime(), tz } : null };
+  if (tasks[eineIndex(tasks)].t) body.eineDate = getLocalDateKey();
+  fetch('/.netlify/functions/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+}
+async function toggleMorningReminder() {
+  const on = storageGet('push_morning') !== '1';
+  if (on && !storageGet('push_subscription')) {
+    await subscribePush();
+    if (!storageGet('push_subscription')) return;
+  }
+  storageSet('push_morning', on ? '1' : '0');
+  syncPushMorning();
+  toast(on ? `Erinnerung morgens um ${morningReminderTime()}` : 'Morgen-Erinnerung aus');
+  buildSettings();
 }
 
 async function subscribePush() {

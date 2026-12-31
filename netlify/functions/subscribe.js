@@ -37,6 +37,12 @@ exports.handler = async (event) => {
       merged.timerStart = timerStart;
     }
     if (timerMode) merged.timerMode = timerMode;
+    // Morgen-Erinnerung an das Eine: { time: 'HH:MM', tz } oder null (aus)
+    if ('morning' in body) {
+      const m = body.morning;
+      merged.morning = m && /^\d{2}:\d{2}$/.test(m.time || '') ? { time: m.time, tz: String(m.tz || 'Europe/Berlin').slice(0, 64) } : null;
+    }
+    if (typeof body.eineDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.eineDate)) merged.eineDate = body.eineDate;
     if (!merged.sentMilestones) merged.sentMilestones = [];
 
     await store.setJSON(deviceId, merged);

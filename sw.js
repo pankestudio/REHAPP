@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rehapp-2026-12-31-rauchfrei-oben';
+const CACHE_NAME = 'rehapp-2026-12-31-das-eine';
 const ASSETS_REQUIRED = ['./', './index.html', './manifest.webmanifest'];
 const ASSETS_OPTIONAL = [
   './icons/icon-192.png',
@@ -49,9 +49,27 @@ self.addEventListener('push', event => {
       body: data.body,
       icon: './icons/icon-192.png',
       badge: './icons/icon-192.png',
-      tag: 'rehapp-push'
+      tag: 'rehapp-push',
+      data: { url: data.url || './' }
     })
   );
+});
+
+// Tipp auf die Benachrichtigung: offene App nach vorn holen, sonst öffnen
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || './', self.registration.scope).href;
+  event.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of all) {
+      if (c.url.startsWith(self.registration.scope)) {
+        await c.focus();
+        try { c.postMessage({ type: 'OPEN_URL', url }); } catch (err) {}
+        return;
+      }
+    }
+    await self.clients.openWindow(url);
+  })());
 });
 
 // index.html/Navigationen: network-first (Runde 5c Punkt 1) — eine neue
